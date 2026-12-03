@@ -1,3 +1,4 @@
+
 import html
 import re
 import unicodedata
@@ -702,17 +703,29 @@ try:
     PIPELINE = load_pipeline()
 
 except Exception as error:
-    st.markdown(
-        (
-            '<div class="error-card">'
-            "<strong>Model loading failed:</strong> "
-            f"{html.escape(str(error))}"
-            "</div>"
-        ),
-        unsafe_allow_html=True,
+    pipeline_path = Path(__file__).with_name(
+        "fineprint_pipeline_bundle.joblib"
     )
 
-    st.stop()
+    st.error("Model loading diagnostic")
+
+    st.write(
+        {
+            "Error type": type(error).__name__,
+            "Error details": repr(error),
+            "Model file exists": pipeline_path.exists(),
+            "Model file size": (
+                pipeline_path.stat().st_size
+                if pipeline_path.exists()
+                else 0
+            ),
+            "Model path": str(pipeline_path),
+        }
+    )
+
+    st.exception(error)
+
+    raise
 
 
 BINARY = PIPELINE["binary_bundle"]
