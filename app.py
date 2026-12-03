@@ -10,6 +10,41 @@ import streamlit as st
 
 
 st.set_page_config(page_title="FinePrint", page_icon="🔎", layout="wide")
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background-color: #0E1117;
+        color: #FAFAFA;
+    }
+
+    [data-testid="stHeader"] {
+        background-color: #0E1117;
+    }
+
+    [data-testid="stAppViewContainer"] {
+        background-color: #0E1117;
+    }
+
+    h1, h2, h3, p, label {
+        color: #FAFAFA !important;
+    }
+
+    textarea {
+        background-color: #161B22 !important;
+        color: #FAFAFA !important;
+    }
+
+    [data-testid="stMetric"] {
+        background-color: #161B22;
+        border: 1px solid #30363D;
+        border-radius: 10px;
+        padding: 15px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_resource
@@ -92,7 +127,6 @@ st.caption(
     "Research winner: Legal-BERT. Deployment model: Calibrated Linear SVM "
     "for smaller and faster cloud inference."
 )
-st.warning("FinePrint is an educational model and does not provide legal advice.")
 
 document_text = st.text_area(
     "Paste Terms of Service text",
