@@ -9,165 +9,1256 @@ import pandas as pd
 import streamlit as st
 
 
-st.set_page_config(page_title="FinePrint", page_icon="🔎", layout="wide")
+st.set_page_config(
+    page_title="FinePrint | Clause Risk Scanner",
+    page_icon="🔎",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+
+THEME_CSS = """
+<style>
+:root {
+    --bg: #070b16;
+    --surface: rgba(15, 23, 42, 0.72);
+    --border: rgba(148, 163, 184, 0.18);
+    --text: #f8fafc;
+    --muted: #9fb0c7;
+    --cyan: #22d3ee;
+    --violet: #8b5cf6;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --orange: #f97316;
+    --red: #fb7185;
+}
+
+html, body, [class*="css"] {
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+        BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.stApp {
+    color: var(--text);
+    background:
+        radial-gradient(
+            circle at 12% 18%,
+            rgba(34, 211, 238, 0.10),
+            transparent 27%
+        ),
+        radial-gradient(
+            circle at 88% 12%,
+            rgba(139, 92, 246, 0.13),
+            transparent 30%
+        ),
+        linear-gradient(
+            145deg,
+            #050813 0%,
+            #091121 48%,
+            #070b16 100%
+        );
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+.stApp::before,
+.stApp::after {
+    content: "";
+    position: fixed;
+    width: 34rem;
+    height: 34rem;
+    border-radius: 50%;
+    filter: blur(85px);
+    opacity: 0.22;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.stApp::before {
+    top: -13rem;
+    left: -10rem;
+    background: linear-gradient(
+        135deg,
+        var(--cyan),
+        #3b82f6
+    );
+    animation: orbFloatOne 15s ease-in-out infinite alternate;
+}
+
+.stApp::after {
+    right: -11rem;
+    bottom: -15rem;
+    background: linear-gradient(
+        135deg,
+        var(--violet),
+        #ec4899
+    );
+    animation: orbFloatTwo 18s ease-in-out infinite alternate;
+}
+
+@keyframes orbFloatOne {
+    0% {
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    100% {
+        transform: translate3d(11rem, 8rem, 0) scale(1.16);
+    }
+}
+
+@keyframes orbFloatTwo {
+    0% {
+        transform: translate3d(0, 0, 0) scale(1.08);
+    }
+
+    100% {
+        transform: translate3d(-12rem, -7rem, 0) scale(0.92);
+    }
+}
+
+@keyframes shimmer {
+    0% {
+        transform: translateX(-130%);
+    }
+
+    100% {
+        transform: translateX(160%);
+    }
+}
+
+@keyframes pulseDot {
+    0%, 100% {
+        box-shadow:
+            0 0 0 0 rgba(34, 211, 238, 0.35);
+    }
+
+    50% {
+        box-shadow:
+            0 0 0 8px rgba(34, 211, 238, 0);
+    }
+}
+
+[data-testid="stHeader"] {
+    background: transparent;
+}
+
+[data-testid="stToolbar"],
+#MainMenu,
+footer {
+    visibility: hidden;
+}
+
+.main .block-container {
+    position: relative;
+    z-index: 1;
+    max-width: 1180px;
+    padding-top: 2.2rem;
+    padding-bottom: 4rem;
+}
+
+.hero-card {
+    position: relative;
+    overflow: hidden;
+    padding: 2.2rem 2.35rem;
+    margin-bottom: 1.35rem;
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    background: linear-gradient(
+        135deg,
+        rgba(15, 23, 42, 0.90),
+        rgba(21, 30, 56, 0.68)
+    );
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    box-shadow:
+        0 24px 80px rgba(0, 0, 0, 0.34);
+}
+
+.hero-card::after {
+    content: "";
+    position: absolute;
+    top: -70%;
+    left: -30%;
+    width: 40%;
+    height: 230%;
+    transform: rotate(22deg);
+    background: linear-gradient(
+        90deg,
+        transparent,
+        rgba(255, 255, 255, 0.08),
+        transparent
+    );
+    animation: shimmer 9s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.brand-row {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin-bottom: 0.75rem;
+}
+
+.brand-icon {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    font-size: 1.8rem;
+    background: linear-gradient(
+        135deg,
+        rgba(34, 211, 238, 0.24),
+        rgba(139, 92, 246, 0.30)
+    );
+    border:
+        1px solid rgba(103, 232, 249, 0.28);
+    box-shadow:
+        0 12px 30px rgba(34, 211, 238, 0.12);
+}
+
+.brand-title {
+    margin: 0;
+    font-size: clamp(2.25rem, 6vw, 4.2rem);
+    line-height: 0.95;
+    letter-spacing: -0.055em;
+    font-weight: 850;
+    color: #ffffff;
+}
+
+.gradient-text {
+    background: linear-gradient(
+        90deg,
+        #67e8f9,
+        #a78bfa 52%,
+        #f0abfc
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.hero-copy {
+    max-width: 800px;
+    margin: 0.8rem 0 1.15rem;
+    color: #c9d5e7;
+    font-size: 1.08rem;
+    line-height: 1.7;
+}
+
+.tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.44rem 0.72rem;
+    border-radius: 999px;
+    color: #dbeafe;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: rgba(30, 41, 59, 0.78);
+    border:
+        1px solid rgba(148, 163, 184, 0.18);
+}
+
+.live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--cyan);
+    animation: pulseDot 2s infinite;
+}
+
+.panel {
+    padding: 1.35rem 1.45rem 1.1rem;
+    margin: 1rem 0;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow:
+        0 18px 54px rgba(0, 0, 0, 0.22);
+}
+
+.section-kicker {
+    margin-bottom: 0.2rem;
+    color: var(--cyan);
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.section-title {
+    margin: 0 0 0.35rem;
+    color: #f8fafc;
+    font-size: 1.45rem;
+    font-weight: 800;
+}
+
+.section-copy {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+}
+
+.stTextArea textarea {
+    min-height: 230px;
+    color: #edf5ff !important;
+    caret-color: var(--cyan);
+    background:
+        rgba(5, 10, 24, 0.82) !important;
+    border:
+        1px solid rgba(103, 232, 249, 0.18)
+        !important;
+    border-radius: 16px !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.025);
+    transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease,
+        transform 0.2s ease;
+}
+
+.stTextArea textarea:focus {
+    border-color:
+        rgba(34, 211, 238, 0.74) !important;
+    box-shadow:
+        0 0 0 4px rgba(34, 211, 238, 0.10)
+        !important;
+}
+
+.stTextArea textarea::placeholder {
+    color: #60728c !important;
+}
+
+.stButton > button,
+.stDownloadButton > button {
+    width: 100%;
+    min-height: 3.05rem;
+    border: 0 !important;
+    border-radius: 14px !important;
+    color: #ffffff !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.01em;
+    background: linear-gradient(
+        100deg,
+        #0891b2,
+        #4f46e5 52%,
+        #7c3aed
+    ) !important;
+    box-shadow:
+        0 12px 30px rgba(79, 70, 229, 0.28);
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease,
+        filter 0.2s ease;
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.12);
+    box-shadow:
+        0 17px 38px rgba(79, 70, 229, 0.38);
+}
+
+.metric-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin: 1.15rem 0 1.35rem;
+}
+
+.metric-card {
+    position: relative;
+    overflow: hidden;
+    padding: 1.15rem 1.2rem;
+    border-radius: 17px;
+    background: linear-gradient(
+        145deg,
+        rgba(22, 32, 58, 0.92),
+        rgba(12, 20, 39, 0.82)
+    );
+    border: 1px solid var(--border);
+    box-shadow:
+        0 14px 38px rgba(0, 0, 0, 0.20);
+    transition:
+        transform 0.2s ease,
+        border-color 0.2s ease;
+}
+
+.metric-card:hover {
+    transform: translateY(-4px);
+    border-color:
+        rgba(103, 232, 249, 0.34);
+}
+
+.metric-label {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.metric-value {
+    margin-top: 0.18rem;
+    color: #ffffff;
+    font-size: 2.25rem;
+    line-height: 1;
+    font-weight: 850;
+}
+
+.metric-card.cyan {
+    border-top: 3px solid var(--cyan);
+}
+
+.metric-card.rose {
+    border-top: 3px solid var(--red);
+}
+
+.metric-card.green {
+    border-top: 3px solid var(--green);
+}
+
+.table-shell {
+    overflow-x: auto;
+    margin: 0.65rem 0 1.4rem;
+    border: 1px solid var(--border);
+    border-radius: 17px;
+    background:
+        rgba(7, 13, 27, 0.76);
+    box-shadow:
+        0 16px 44px rgba(0, 0, 0, 0.20);
+}
+
+.result-table {
+    width: 100%;
+    min-width: 980px;
+    border-collapse: collapse;
+}
+
+.result-table th {
+    padding: 0.92rem 0.9rem;
+    color: #a5f3fc;
+    background:
+        rgba(30, 41, 59, 0.92);
+    border-bottom:
+        1px solid var(--border);
+    font-size: 0.72rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    text-align: left;
+}
+
+.result-table td {
+    padding: 0.86rem 0.9rem;
+    color: #dce7f6;
+    border-bottom:
+        1px solid rgba(148, 163, 184, 0.10);
+    vertical-align: top;
+}
+
+.result-table tr:last-child td {
+    border-bottom: 0;
+}
+
+.result-table tbody tr {
+    transition: background 0.18s ease;
+}
+
+.result-table tbody tr:hover {
+    background:
+        rgba(34, 211, 238, 0.055);
+}
+
+.result-table .clause-cell {
+    min-width: 360px;
+    line-height: 1.5;
+}
+
+.verdict-chip,
+.priority-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.69rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.verdict-fair {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.12);
+}
+
+.verdict-unfair {
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.13);
+}
+
+.priority-none {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.10);
+}
+
+.priority-low {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.12);
+}
+
+.priority-medium {
+    color: #fdba74;
+    background: rgba(249, 115, 22, 0.13);
+}
+
+.priority-high {
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.14);
+}
+
+.clause-card {
+    position: relative;
+    overflow: hidden;
+    padding: 1.1rem 1.2rem 1.05rem;
+    margin: 0 0 0.85rem;
+    border: 1px solid var(--border);
+    border-left:
+        4px solid var(--accent);
+    border-radius: 16px;
+    background: linear-gradient(
+        135deg,
+        var(--card-bg),
+        rgba(12, 20, 38, 0.78)
+    );
+    box-shadow:
+        0 12px 34px rgba(0, 0, 0, 0.18);
+    transition:
+        transform 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.clause-card:hover {
+    transform: translateX(5px);
+    box-shadow:
+        0 17px 42px rgba(0, 0, 0, 0.28);
+}
+
+.clause-card.priority-none {
+    --accent: #22c55e;
+    --card-bg: rgba(34, 197, 94, 0.09);
+}
+
+.clause-card.priority-low {
+    --accent: #f59e0b;
+    --card-bg: rgba(245, 158, 11, 0.09);
+}
+
+.clause-card.priority-medium {
+    --accent: #f97316;
+    --card-bg: rgba(249, 115, 22, 0.10);
+}
+
+.clause-card.priority-high {
+    --accent: #fb7185;
+    --card-bg: rgba(244, 63, 94, 0.11);
+}
+
+.clause-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.7rem;
+}
+
+.clause-number {
+    color: #ffffff;
+    font-size: 0.94rem;
+    font-weight: 800;
+}
+
+.clause-copy {
+    margin-bottom: 0.72rem;
+    color: #e5edf8;
+    font-size: 1rem;
+    line-height: 1.62;
+}
+
+.clause-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+.meta-pill {
+    padding: 0.32rem 0.55rem;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.70);
+    border:
+        1px solid rgba(148, 163, 184, 0.12);
+}
+
+.empty-card,
+.error-card {
+    padding: 1rem 1.1rem;
+    border-radius: 14px;
+    color: #dbeafe;
+    background:
+        rgba(30, 41, 59, 0.72);
+    border: 1px solid var(--border);
+}
+
+.error-card {
+    color: #fecdd3;
+    background:
+        rgba(127, 29, 29, 0.28);
+    border-color:
+        rgba(251, 113, 133, 0.30);
+}
+
+@media (max-width: 760px) {
+    .main .block-container {
+        padding:
+            1.1rem 0.85rem 3rem;
+    }
+
+    .hero-card {
+        padding: 1.45rem 1.2rem;
+        border-radius: 19px;
+    }
+
+    .brand-icon {
+        width: 46px;
+        height: 46px;
+    }
+
+    .metric-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .hero-copy {
+        font-size: 0.98rem;
+    }
+
+    .clause-head {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 0.55rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration:
+            0.01ms !important;
+        animation-iteration-count:
+            1 !important;
+        scroll-behavior:
+            auto !important;
+    }
+}
+</style>
+"""
+
 st.markdown(
-    """
-    <style>
-    .stApp {
-        background-color: #0E1117;
-        color: #FAFAFA;
-    }
-
-    [data-testid="stHeader"] {
-        background-color: #0E1117;
-    }
-
-    [data-testid="stAppViewContainer"] {
-        background-color: #0E1117;
-    }
-
-    h1, h2, h3, p, label {
-        color: #FAFAFA !important;
-    }
-
-    textarea {
-        background-color: #161B22 !important;
-        color: #FAFAFA !important;
-    }
-
-    [data-testid="stMetric"] {
-        background-color: #161B22;
-        border: 1px solid #30363D;
-        border-radius: 10px;
-        padding: 15px;
-    }
-    </style>
-    """,
+    THEME_CSS,
     unsafe_allow_html=True,
 )
 
 
-@st.cache_resource
+@st.cache_resource(
+    show_spinner="Loading the FinePrint analysis engine..."
+)
 def load_pipeline():
-    return joblib.load(Path(__file__).with_name("fineprint_pipeline_bundle.joblib"))
+    pipeline_path = Path(__file__).with_name(
+        "fineprint_pipeline_bundle.joblib"
+    )
+
+    if not pipeline_path.exists():
+        raise FileNotFoundError(
+            "fineprint_pipeline_bundle.joblib "
+            "must be stored beside app.py"
+        )
+
+    return joblib.load(pipeline_path)
 
 
-PIPELINE = load_pipeline()
+try:
+    PIPELINE = load_pipeline()
+
+except Exception as error:
+    st.markdown(
+        (
+            '<div class="error-card">'
+            "<strong>Model loading failed:</strong> "
+            f"{html.escape(str(error))}"
+            "</div>"
+        ),
+        unsafe_allow_html=True,
+    )
+
+    st.stop()
+
+
 BINARY = PIPELINE["binary_bundle"]
 MULTILABEL = PIPELINE["multilabel_bundle"]
+
 LABEL_NAMES = MULTILABEL["label_names"]
-INTEGRATION_RULE = PIPELINE["integration_rule"]
-PRIORITY = PIPELINE["review_priority_thresholds"]
+
+INTEGRATION_RULE = PIPELINE[
+    "integration_rule"
+]
+
+PRIORITY = PIPELINE[
+    "review_priority_thresholds"
+]
 
 
 def normalize_text(text):
-    text = unicodedata.normalize("NFKC", str(text)).replace("\u00A0", " ")
-    return re.sub(r"\s+", " ", text).strip()
+    text = unicodedata.normalize(
+        "NFKC",
+        str(text),
+    )
+
+    text = text.replace(
+        "\u00A0",
+        " ",
+    )
+
+    return re.sub(
+        r"\s+",
+        " ",
+        text,
+    ).strip()
 
 
 def split_document(text):
-    blocks = re.split(r"\n+|(?<=[.!?])\s+", str(text))
-    return [normalize_text(block) for block in blocks if len(normalize_text(block).split()) >= 4]
+    blocks = re.split(
+        r"\n+|(?<=[.!?])\s+",
+        str(text),
+    )
+
+    clauses = []
+
+    for block in blocks:
+        normalized = normalize_text(block)
+
+        if len(normalized.split()) >= 4:
+            clauses.append(normalized)
+
+    return clauses
 
 
 def analyze_document(text):
     clauses = split_document(text)
+
     if not clauses:
-        raise ValueError("Enter at least one clause containing four or more words.")
+        raise ValueError(
+            "Enter at least one complete clause "
+            "containing four or more words."
+        )
 
-    binary_features = BINARY["vectorizer"].transform(clauses)
-    unfair_probabilities = BINARY["model"].predict_proba(binary_features)[:, 1]
-    binary_predictions = (unfair_probabilities >= BINARY["threshold"]).astype(int)
+    binary_features = (
+        BINARY["vectorizer"].transform(
+            clauses
+        )
+    )
 
-    category_features = MULTILABEL["vectorizer"].transform(clauses)
-    category_probabilities = MULTILABEL["model"].predict_proba(category_features)
-    category_predictions = (category_probabilities >= MULTILABEL["thresholds"]).astype(int)
-    any_category = (category_predictions.sum(axis=1) > 0).astype(int)
+    unfair_probabilities = (
+        BINARY["model"].predict_proba(
+            binary_features
+        )[:, 1]
+    )
+
+    binary_predictions = (
+        unfair_probabilities
+        >= BINARY["threshold"]
+    ).astype(int)
+
+    category_features = (
+        MULTILABEL["vectorizer"].transform(
+            clauses
+        )
+    )
+
+    category_probabilities = (
+        MULTILABEL["model"].predict_proba(
+            category_features
+        )
+    )
+
+    category_predictions = (
+        category_probabilities
+        >= MULTILABEL["thresholds"]
+    ).astype(int)
+
+    any_category = (
+        category_predictions.sum(axis=1)
+        > 0
+    ).astype(int)
 
     if INTEGRATION_RULE == "Binary Only":
-        final_predictions = binary_predictions
-    elif INTEGRATION_RULE == "Categories Only":
-        final_predictions = any_category
+        final_predictions = (
+            binary_predictions
+        )
+
+    elif (
+        INTEGRATION_RULE
+        == "Categories Only"
+    ):
+        final_predictions = (
+            any_category
+        )
+
     else:
-        final_predictions = np.logical_or(binary_predictions, any_category).astype(int)
+        final_predictions = (
+            np.logical_or(
+                binary_predictions,
+                any_category,
+            ).astype(int)
+        )
 
     rows = []
+
     for index, clause in enumerate(clauses):
-        category_ids = np.where(category_predictions[index] == 1)[0].tolist()
-        categories = [LABEL_NAMES[int(label_id)] for label_id in category_ids]
-        category_scores = [float(category_probabilities[index, label_id]) for label_id in category_ids]
-        is_unfair = bool(final_predictions[index])
-        unfair_probability = float(unfair_probabilities[index])
-        confidence = max([unfair_probability] + category_scores) if is_unfair else 1.0 - unfair_probability
-        if not is_unfair:
-            priority = "NONE"
-        elif confidence >= PRIORITY["high"]:
-            priority = "HIGH"
-        elif confidence >= PRIORITY["medium"]:
-            priority = "MEDIUM"
+        category_ids = np.where(
+            category_predictions[index]
+            == 1
+        )[0].tolist()
+
+        categories = [
+            LABEL_NAMES[int(label_id)]
+            for label_id in category_ids
+        ]
+
+        category_scores = [
+            float(
+                category_probabilities[
+                    index,
+                    label_id,
+                ]
+            )
+            for label_id in category_ids
+        ]
+
+        is_unfair = bool(
+            final_predictions[index]
+        )
+
+        unfair_probability = float(
+            unfair_probabilities[index]
+        )
+
+        if is_unfair:
+            confidence = max(
+                [unfair_probability]
+                + category_scores
+            )
+
         else:
-            priority = "LOW"
+            confidence = (
+                1.0 - unfair_probability
+            )
+
+        if not is_unfair:
+            review_priority = "NONE"
+
+        elif confidence >= PRIORITY["high"]:
+            review_priority = "HIGH"
+
+        elif (
+            confidence
+            >= PRIORITY["medium"]
+        ):
+            review_priority = "MEDIUM"
+
+        else:
+            review_priority = "LOW"
+
         rows.append(
             {
                 "Clause Number": index + 1,
                 "Clause": clause,
-                "Verdict": "POTENTIALLY UNFAIR" if is_unfair else "FAIR",
-                "Unfair Probability": unfair_probability,
+                "Verdict": (
+                    "POTENTIALLY UNFAIR"
+                    if is_unfair
+                    else "FAIR"
+                ),
+                "Unfair Probability": (
+                    unfair_probability
+                ),
                 "Confidence": confidence,
-                "Review Priority": priority,
-                "Detected Categories": " | ".join(categories) if categories else "None",
+                "Review Priority": (
+                    review_priority
+                ),
+                "Detected Categories": (
+                    " | ".join(categories)
+                    if categories
+                    else "None"
+                ),
             }
         )
+
     return pd.DataFrame(rows)
 
 
-st.title("🔎 FinePrint")
-st.subheader("Highlighting potentially unfair Terms of Service clauses")
-st.caption(
-    "Research winner: Legal-BERT. Deployment model: Calibrated Linear SVM "
-    "for smaller and faster cloud inference."
+def render_results_table(results):
+    rows = []
+
+    for _, row in results.iterrows():
+        if (
+            row["Verdict"]
+            == "POTENTIALLY UNFAIR"
+        ):
+            verdict_class = (
+                "verdict-unfair"
+            )
+
+        else:
+            verdict_class = "verdict-fair"
+
+        priority_class = (
+            "priority-"
+            + str(
+                row["Review Priority"]
+            ).lower()
+        )
+
+        rows.append(
+            "<tr>"
+            f"<td>{int(row['Clause Number'])}</td>"
+            f"<td class='clause-cell'>"
+            f"{html.escape(str(row['Clause']))}"
+            "</td>"
+            f"<td><span class='verdict-chip "
+            f"{verdict_class}'>"
+            f"{html.escape(str(row['Verdict']))}"
+            "</span></td>"
+            f"<td>"
+            f"{float(row['Unfair Probability']):.2%}"
+            "</td>"
+            f"<td>"
+            f"{float(row['Confidence']):.2%}"
+            "</td>"
+            f"<td><span class='priority-chip "
+            f"{priority_class}'>"
+            f"{html.escape(str(row['Review Priority']))}"
+            "</span></td>"
+            f"<td>"
+            f"{html.escape(str(row['Detected Categories']))}"
+            "</td>"
+            "</tr>"
+        )
+
+    table_html = """
+    <div class="table-shell">
+        <table class="result-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Clause</th>
+                    <th>Verdict</th>
+                    <th>Unfair probability</th>
+                    <th>Confidence</th>
+                    <th>Priority</th>
+                    <th>Categories</th>
+                </tr>
+            </thead>
+            <tbody>{}</tbody>
+        </table>
+    </div>
+    """.format(
+        "".join(rows)
+    )
+
+    st.markdown(
+        table_html,
+        unsafe_allow_html=True,
+    )
+
+
+def render_clause_cards(results):
+    for _, row in results.iterrows():
+        priority = str(
+            row["Review Priority"]
+        )
+
+        priority_class = (
+            "priority-"
+            + priority.lower()
+        )
+
+        if (
+            row["Verdict"]
+            == "POTENTIALLY UNFAIR"
+        ):
+            verdict_class = (
+                "verdict-unfair"
+            )
+
+        else:
+            verdict_class = "verdict-fair"
+
+        card_html = f"""
+        <article class="clause-card {priority_class}">
+            <div class="clause-head">
+                <span class="clause-number">
+                    Clause {int(row['Clause Number'])}
+                </span>
+
+                <span class="verdict-chip {verdict_class}">
+                    {html.escape(str(row['Verdict']))}
+                </span>
+            </div>
+
+            <div class="clause-copy">
+                {html.escape(str(row['Clause']))}
+            </div>
+
+            <div class="clause-meta">
+                <span class="meta-pill">
+                    Priority:
+                    {html.escape(priority)}
+                </span>
+
+                <span class="meta-pill">
+                    Confidence:
+                    {float(row['Confidence']):.2%}
+                </span>
+
+                <span class="meta-pill">
+                    Categories:
+                    {
+                        html.escape(
+                            str(
+                                row[
+                                    "Detected Categories"
+                                ]
+                            )
+                        )
+                    }
+                </span>
+            </div>
+        </article>
+        """
+
+        st.markdown(
+            card_html,
+            unsafe_allow_html=True,
+        )
+
+
+st.markdown(
+    """
+    <section class="hero-card">
+        <div class="brand-row">
+            <div class="brand-icon">
+                🔎
+            </div>
+
+            <h1 class="brand-title">
+                Fine<span class="gradient-text">Print</span>
+            </h1>
+        </div>
+
+        <p class="hero-copy">
+            Turn dense Terms of Service into a clear
+            clause-by-clause risk map. FinePrint detects
+            potentially unfair language, explains the category,
+            and prioritizes the clauses that deserve attention.
+        </p>
+
+        <div class="tag-row">
+            <span class="tag">
+                <span class="live-dot"></span>
+                Analysis engine ready
+            </span>
+
+            <span class="tag">
+                8 unfair-term categories
+            </span>
+
+            <span class="tag">
+                Clause-level confidence
+            </span>
+
+            <span class="tag">
+                CSV export
+            </span>
+        </div>
+    </section>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <div class="panel">
+        <div class="section-kicker">
+            Document scanner
+        </div>
+
+        <div class="section-title">
+            Analyze Terms of Service
+        </div>
+
+        <p class="section-copy">
+            Paste one clause or a complete document.
+            FinePrint will split the text, score every clause
+            and highlight potential risks.
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 document_text = st.text_area(
-    "Paste Terms of Service text",
+    "Terms of Service text",
     height=260,
-    placeholder="Paste one clause or a complete Terms of Service document...",
+    placeholder=(
+        "Example: We may modify these terms "
+        "at any time without prior notice.\n\n"
+        "Paste additional clauses or a complete "
+        "Terms of Service document here..."
+    ),
+    label_visibility="collapsed",
 )
 
-if st.button("Analyze document", type="primary"):
-    try:
-        results = analyze_document(document_text)
-    except ValueError as error:
-        st.error(str(error))
-    else:
-        unfair_count = int((results["Verdict"] == "POTENTIALLY UNFAIR").sum())
-        fair_count = len(results) - unfair_count
-        first, second, third = st.columns(3)
-        first.metric("Total clauses", len(results))
-        second.metric("Potentially unfair", unfair_count)
-        third.metric("Fair", fair_count)
+analyze_clicked = st.button(
+    "Analyze document",
+    type="primary",
+)
 
-        st.dataframe(
-            results.style.format(
-                {"Unfair Probability": "{:.2%}", "Confidence": "{:.2%}"}
-            ),
-            use_container_width=True,
+if analyze_clicked:
+    try:
+        results = analyze_document(
+            document_text
         )
 
-        st.subheader("Highlighted clauses")
-        colors = {"NONE": "#E8F5E9", "LOW": "#FFF9C4", "MEDIUM": "#FFE0B2", "HIGH": "#FFCDD2"}
-        for _, row in results.iterrows():
-            clause_html = (
-                f"<div style=\"background:{colors[row['Review Priority']]};padding:12px;\">"
-                f"<strong>Clause {row['Clause Number']} - {html.escape(row['Verdict'])}</strong><br>"
-                f"{html.escape(row['Clause'])}<br>"
-                f"<small>Categories: {html.escape(row['Detected Categories'])}</small></div>"
-            )
-            st.markdown(clause_html, unsafe_allow_html=True)
+    except ValueError as error:
+        st.markdown(
+            (
+                '<div class="error-card">'
+                f"{html.escape(str(error))}"
+                "</div>"
+            ),
+            unsafe_allow_html=True,
+        )
+
+    else:
+        unfair_count = int(
+            (
+                results["Verdict"]
+                == "POTENTIALLY UNFAIR"
+            ).sum()
+        )
+
+        fair_count = (
+            len(results)
+            - unfair_count
+        )
+
+        st.markdown(
+            f"""
+            <div class="metric-grid">
+                <div class="metric-card cyan">
+                    <div class="metric-label">
+                        Total clauses
+                    </div>
+
+                    <div class="metric-value">
+                        {len(results)}
+                    </div>
+                </div>
+
+                <div class="metric-card rose">
+                    <div class="metric-label">
+                        Potentially unfair
+                    </div>
+
+                    <div class="metric-value">
+                        {unfair_count}
+                    </div>
+                </div>
+
+                <div class="metric-card green">
+                    <div class="metric-label">
+                        Fair
+                    </div>
+
+                    <div class="metric-value">
+                        {fair_count}
+                    </div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            (
+                '<div class="section-kicker">'
+                "Detailed assessment"
+                "</div>"
+                '<div class="section-title">'
+                "Clause analysis"
+                "</div>"
+            ),
+            unsafe_allow_html=True,
+        )
+
+        render_results_table(results)
+
+        st.markdown(
+            (
+                '<div class="section-kicker">'
+                "Risk map"
+                "</div>"
+                '<div class="section-title">'
+                "Highlighted clauses"
+                "</div>"
+            ),
+            unsafe_allow_html=True,
+        )
+
+        render_clause_cards(results)
 
         st.download_button(
-            "Download CSV results",
-            data=results.to_csv(index=False).encode("utf-8"),
-            file_name="fineprint_analysis.csv",
+            "Download analysis as CSV",
+            data=(
+                results.to_csv(
+                    index=False
+                ).encode("utf-8")
+            ),
+            file_name=(
+                "fineprint_analysis.csv"
+            ),
             mime="text/csv",
         )
+
+else:
+    st.markdown(
+        """
+        <div class="empty-card">
+            Your clause-level assessment will appear here
+            after you select
+            <strong>Analyze document</strong>.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
