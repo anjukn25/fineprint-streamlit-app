@@ -838,11 +838,54 @@ def is_valid_http_url(url):
     )
 
 
+def is_placeholder_contact(value):
+    """Detect reserved demonstration domains that cannot receive traffic."""
+    value = str(value or "").strip().lower()
+    if "@" in value and "://" not in value:
+        hostname = value.rsplit("@", 1)[-1]
+    else:
+        try:
+            hostname = urlparse(value).hostname or ""
+        except ValueError:
+            hostname = ""
+
+    reserved_suffixes = (
+        ".example",
+        ".invalid",
+        ".test",
+        ".localhost",
+    )
+    return (
+        hostname in {"example", "invalid", "test", "localhost"}
+        or hostname.endswith(reserved_suffixes)
+    )
+
+
 def build_mailto_link(recipient, subject, body):
     """Create a user-approved prepared-email link."""
     return (
         f"mailto:{quote(str(recipient).strip(), safe='@.+-_')}"
         f"?subject={quote(str(subject), safe='')}"
+        f"&body={quote(str(body), safe='')}"
+    )
+
+
+def build_gmail_compose_link(recipient, subject, body):
+    """Create a Gmail Web compose URL requiring user review and send."""
+    return (
+        "https://mail.google.com/mail/?view=cm&fs=1"
+        f"&to={quote(str(recipient).strip(), safe='')}"
+        f"&su={quote(str(subject), safe='')}"
+        f"&body={quote(str(body), safe='')}"
+    )
+
+
+def build_outlook_compose_link(recipient, subject, body):
+    """Create an Outlook Web compose URL requiring user review and send."""
+    return (
+        "https://outlook.office.com/mail/deeplink/compose"
+        f"?to={quote(str(recipient).strip(), safe='')}"
+        f"&subject={quote(str(subject), safe='')}"
         f"&body={quote(str(body), safe='')}"
     )
 
@@ -1671,48 +1714,87 @@ if results is not None:
                 "Terms of Service clause"
             )
 
-            email_action_column, contact_action_column = st.columns(2)
+            if is_placeholder_contact(official_email):
+                st.warning(
+                    "The email uses a reserved demonstration domain "
+                    "(.example, .test, .invalid or .localhost). It cannot "
+                    "receive a real complaint. Enter a verified official "
+                    "email before testing the sending workflow."
+                )
+            elif is_valid_email(official_email):
+                st.markdown("**Choose how to open the prepared email:**")
+                gmail_column, outlook_column, default_email_column = (
+                    st.columns(3)
+                )
+                gmail_link = build_gmail_compose_link(
+                    official_email,
+                    email_subject,
+                    edited_complaint,
+                )
+                outlook_link = build_outlook_compose_link(
+                    official_email,
+                    email_subject,
+                    edited_complaint,
+                )
+                default_email_link = build_mailto_link(
+                    official_email,
+                    email_subject,
+                    edited_complaint,
+                )
 
-            with email_action_column:
-                if is_valid_email(official_email):
-                    email_link = build_mailto_link(
-                        official_email,
-                        email_subject,
-                        edited_complaint,
-                    )
+                with gmail_column:
                     st.link_button(
-                        "Open prepared email draft",
-                        email_link,
+                        "Open Gmail draft",
+                        gmail_link,
                         use_container_width=True,
                     )
-                elif official_email:
-                    st.warning(
-                        "The official email format is invalid. "
-                        "Correct it in Reporting details."
-                    )
-                else:
-                    st.info(
-                        "Add an official email in Reporting details "
-                        "to enable the prepared-email action."
-                    )
 
-            with contact_action_column:
-                if is_valid_http_url(contact_page):
+                with outlook_column:
                     st.link_button(
-                        "Open official contact page",
-                        contact_page,
+                        "Open Outlook draft",
+                        outlook_link,
                         use_container_width=True,
                     )
-                elif contact_page:
-                    st.warning(
-                        "The contact-page URL must begin with "
-                        "http:// or https://."
+
+                with default_email_column:
+                    st.link_button(
+                        "Open default email app",
+                        default_email_link,
+                        use_container_width=True,
                     )
-                else:
-                    st.info(
-                        "Add an official contact-page URL in Reporting "
-                        "details to enable this action."
-                    )
+            elif official_email:
+                st.warning(
+                    "The official email format is invalid. "
+                    "Correct it in Reporting details."
+                )
+            else:
+                st.info(
+                    "Add a verified official email in Reporting details "
+                    "to enable Gmail, Outlook and default-email drafts."
+                )
+
+            if is_placeholder_contact(contact_page):
+                st.warning(
+                    "The contact URL uses a reserved demonstration domain, "
+                    "so no real page exists. Replace it with the verified "
+                    "official support or legal contact page."
+                )
+            elif is_valid_http_url(contact_page):
+                st.link_button(
+                    "Open verified official contact page",
+                    contact_page,
+                    use_container_width=True,
+                )
+            elif contact_page:
+                st.warning(
+                    "The contact-page URL must be a complete real address "
+                    "beginning with http:// or https://."
+                )
+            else:
+                st.info(
+                    "Add a verified official contact-page URL in Reporting "
+                    "details to enable this action."
+                )
 
             st.caption(
                 "Opening an email draft or contact page does not confirm "
