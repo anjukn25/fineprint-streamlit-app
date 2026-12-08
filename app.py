@@ -1,3 +1,4 @@
+
 import html
 import re
 import unicodedata
@@ -302,6 +303,20 @@ footer {
     border: 1px solid var(--border) !important;
     border-radius: 16px !important;
     background: rgba(15, 23, 42, 0.62) !important;
+}
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p {
+    color: #dbeafe !important;
+}
+
+[data-testid="stMetricLabel"],
+[data-testid="stMetricLabel"] p {
+    color: #cbd5e1 !important;
+}
+
+[data-testid="stMetricValue"],
+[data-testid="stMetricValue"] div {
+    color: #ffffff !important;
 }
 
 .stButton > button,
