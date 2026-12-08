@@ -35,8 +35,9 @@ THEME_CSS = """
 }
 
 html, body, [class*="css"] {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system,
-        BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: Inter, ui-sans-serif, system-ui,
+        -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
 }
 
 .stApp {
@@ -176,7 +177,8 @@ footer {
     overflow: hidden;
     padding: 2.2rem 2.35rem;
     margin-bottom: 1.35rem;
-    border: 1px solid var(--border);
+    border:
+        1px solid var(--border);
     border-radius: 24px;
     background: linear-gradient(
         135deg,
@@ -1059,6 +1061,194 @@ def analyze_document(text):
     )
 
 
+def build_complaint_draft(
+    row,
+    reporting_information,
+):
+    """
+    Create an editable evidence-based
+    complaint draft.
+    """
+    company = str(
+        reporting_information.get(
+            "website_name",
+            "",
+        )
+        or "the service provider"
+    ).strip()
+
+    official_email = str(
+        reporting_information.get(
+            "official_email",
+            "",
+        )
+        or ""
+    ).strip()
+
+    terms_url = str(
+        reporting_information.get(
+            "terms_url",
+            "",
+        )
+        or ""
+    ).strip()
+
+    contact_url = str(
+        reporting_information.get(
+            "contact_url",
+            "",
+        )
+        or ""
+    ).strip()
+
+    clause = str(
+        row["Clause"]
+    ).strip()
+
+    categories = str(
+        row["Detected Categories"]
+    ).strip()
+
+    category_lower = (
+        categories.lower()
+    )
+
+    if "termination" in category_lower:
+        requested_action = (
+            "Please consider adding reasonable "
+            "notice, a clear explanation, and an "
+            "accessible appeal or review process."
+        )
+
+    elif "change" in category_lower:
+        requested_action = (
+            "Please consider providing advance "
+            "notice, a clear explanation of material "
+            "changes, and a reasonable opportunity "
+            "for users to respond."
+        )
+
+    elif "arbitration" in category_lower:
+        requested_action = (
+            "Please clearly explain the dispute-"
+            "resolution process and consider providing "
+            "a reasonable opt-out or alternative "
+            "review mechanism."
+        )
+
+    elif (
+        "liability" in category_lower
+        or "limitation" in category_lower
+    ):
+        requested_action = (
+            "Please clarify the scope of this "
+            "limitation and consider adding reasonable "
+            "exceptions and available remedies."
+        )
+
+    else:
+        requested_action = (
+            "Please clarify this clause and consider "
+            "revising it to provide users with clearer "
+            "notice, reasons, safeguards, and review options."
+        )
+
+    lines = [
+        (
+            "Subject: Request to review a potentially "
+            "unfair Terms of Service clause"
+        ),
+    ]
+
+    if official_email:
+        lines.append(
+            f"To: {official_email}"
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                f"Dear {company} "
+                "Support or Legal Team,"
+            ),
+            "",
+            (
+                "I am requesting a review of the "
+                "following clause from your "
+                "Terms of Service:"
+            ),
+            "",
+            f'“{clause}”',
+            "",
+            "FinePrint assessment evidence:",
+            (
+                "- Clause number: "
+                f"{int(row['Clause Number'])}"
+            ),
+            (
+                "- Detected category: "
+                f"{categories}"
+            ),
+            (
+                "- Potentially unfair probability: "
+                f"{float(row['Unfair Probability']):.2%}"
+            ),
+            (
+                "- Model confidence: "
+                f"{float(row['Confidence']):.2%}"
+            ),
+            (
+                "- Review priority: "
+                f"{row['Review Priority']}"
+            ),
+            "",
+            (
+                "FinePrint identified this clause as "
+                "potentially unfair and suitable for "
+                "human review. This automated assessment "
+                "is not a legal determination."
+            ),
+            "",
+            requested_action,
+        ]
+    )
+
+    if terms_url:
+        lines.extend(
+            [
+                "",
+                f"Terms source: {terms_url}",
+            ]
+        )
+
+    if contact_url:
+        lines.append(
+            (
+                "Official contact page: "
+                f"{contact_url}"
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "Thank you for reviewing this request "
+                "and clarifying how the clause "
+                "protects users."
+            ),
+            "",
+            "Sincerely,",
+            "A concerned user",
+        ]
+    )
+
+    return "\n".join(
+        lines
+    )
+
+
 def render_results_table(
     results
 ):
@@ -1491,9 +1681,21 @@ analyze_clicked = st.button(
 )
 
 
+if "analysis_results" not in st.session_state:
+    st.session_state[
+        "analysis_results"
+    ] = None
+
+
 if analyze_clicked:
+    st.session_state[
+        "analysis_results"
+    ] = None
+
     try:
-        results = analyze_document(
+        st.session_state[
+            "analysis_results"
+        ] = analyze_document(
             document_text
         )
 
@@ -1507,96 +1709,294 @@ if analyze_clicked:
         )
 
     else:
-        unfair_count = int(
-            (
-                results["Verdict"]
-                == "POTENTIALLY UNFAIR"
-            ).sum()
+        st.session_state.pop(
+            "complaint_draft_editor",
+            None,
         )
 
-        fair_count = (
-            len(results)
-            - unfair_count
+        st.session_state.pop(
+            "complaint_clause_number",
+            None,
         )
 
+
+results = st.session_state[
+    "analysis_results"
+]
+
+
+if results is not None:
+    unfair_count = int(
+        (
+            results["Verdict"]
+            == "POTENTIALLY UNFAIR"
+        ).sum()
+    )
+
+    fair_count = (
+        len(results)
+        - unfair_count
+    )
+
+    render_html(
+        f"""
+        <div class="metric-grid">
+            <div class="metric-card cyan">
+                <div class="metric-label">
+                    Total clauses
+                </div>
+
+                <div class="metric-value">
+                    {len(results)}
+                </div>
+            </div>
+
+            <div class="metric-card rose">
+                <div class="metric-label">
+                    Potentially unfair
+                </div>
+
+                <div class="metric-value">
+                    {unfair_count}
+                </div>
+            </div>
+
+            <div class="metric-card green">
+                <div class="metric-label">
+                    Fair
+                </div>
+
+                <div class="metric-value">
+                    {fair_count}
+                </div>
+            </div>
+        </div>
+        """
+    )
+
+    render_html(
+        (
+            '<div class="section-kicker">'
+            "Detailed assessment"
+            "</div>"
+            '<div class="section-title">'
+            "Clause analysis"
+            "</div>"
+        )
+    )
+
+    render_results_table(
+        results
+    )
+
+    render_html(
+        (
+            '<div class="section-kicker">'
+            "Risk map"
+            "</div>"
+            '<div class="section-title">'
+            "Highlighted clauses"
+            "</div>"
+        )
+    )
+
+    render_clause_cards(
+        results
+    )
+
+    st.download_button(
+        "Download analysis as CSV",
+        data=(
+            results.to_csv(
+                index=False
+            ).encode("utf-8")
+        ),
+        file_name=(
+            "fineprint_analysis.csv"
+        ),
+        mime="text/csv",
+    )
+
+
+    # ========================================================
+    # STEP 2: COMPLAINT GENERATION
+    # ========================================================
+
+    render_html(
+        """
+        <div class="panel">
+            <div class="section-kicker">
+                Action centre
+            </div>
+
+            <div class="section-title">
+                Report a flagged clause
+            </div>
+
+            <p class="section-copy">
+                Select a potentially unfair clause
+                and generate an editable,
+                evidence-based complaint.
+                FinePrint will never send it
+                automatically. Review the message
+                before using it.
+            </p>
+        </div>
+        """
+    )
+
+
+    unfair_results = results[
+        results["Verdict"]
+        == "POTENTIALLY UNFAIR"
+    ].copy()
+
+
+    if unfair_results.empty:
         render_html(
-            f"""
-            <div class="metric-grid">
-                <div class="metric-card cyan">
-                    <div class="metric-label">
-                        Total clauses
-                    </div>
-
-                    <div class="metric-value">
-                        {len(results)}
-                    </div>
-                </div>
-
-                <div class="metric-card rose">
-                    <div class="metric-label">
-                        Potentially unfair
-                    </div>
-
-                    <div class="metric-value">
-                        {unfair_count}
-                    </div>
-                </div>
-
-                <div class="metric-card green">
-                    <div class="metric-label">
-                        Fair
-                    </div>
-
-                    <div class="metric-value">
-                        {fair_count}
-                    </div>
-                </div>
+            """
+            <div class="empty-card">
+                No potentially unfair clause was
+                identified, so there is currently
+                no complaint draft to generate.
             </div>
             """
         )
 
-        render_html(
-            (
-                '<div class="section-kicker">'
-                "Detailed assessment"
-                "</div>"
-                '<div class="section-title">'
-                "Clause analysis"
-                "</div>"
+    else:
+        clause_lookup = {
+            int(
+                row[
+                    "Clause Number"
+                ]
+            ): str(
+                row["Clause"]
+            )
+            for _, row
+            in unfair_results.iterrows()
+        }
+
+
+        selected_clause_number = (
+            st.selectbox(
+                "Select a flagged clause",
+                options=list(
+                    clause_lookup.keys()
+                ),
+                format_func=lambda number: (
+                    f"Clause {number}: "
+                    f"{clause_lookup[number][:120]}"
+                    + (
+                        "..."
+                        if len(
+                            clause_lookup[number]
+                        ) > 120
+                        else ""
+                    )
+                ),
+                key=(
+                    "complaint_clause_selector"
+                ),
             )
         )
 
-        render_results_table(
-            results
-        )
 
-        render_html(
-            (
-                '<div class="section-kicker">'
-                "Risk map"
-                "</div>"
-                '<div class="section-title">'
-                "Highlighted clauses"
-                "</div>"
+        selected_row = unfair_results[
+            unfair_results[
+                "Clause Number"
+            ]
+            == selected_clause_number
+        ].iloc[0]
+
+
+        if st.button(
+            "Generate complaint draft",
+            key=(
+                "generate_complaint_draft"
+            ),
+        ):
+            st.session_state[
+                "complaint_draft_editor"
+            ] = build_complaint_draft(
+                selected_row,
+                st.session_state[
+                    "reporting_information"
+                ],
             )
-        )
 
-        render_clause_cards(
-            results
-        )
+            st.session_state[
+                "complaint_clause_number"
+            ] = selected_clause_number
 
-        st.download_button(
-            "Download analysis as CSV",
-            data=(
-                results.to_csv(
-                    index=False
-                ).encode("utf-8")
-            ),
-            file_name=(
-                "fineprint_analysis.csv"
-            ),
-            mime="text/csv",
-        )
+
+        if st.session_state.get(
+            "complaint_draft_editor"
+        ):
+            active_clause = (
+                st.session_state.get(
+                    "complaint_clause_number",
+                    selected_clause_number,
+                )
+            )
+
+            st.caption(
+                (
+                    "Editable complaint draft for "
+                    f"Clause {active_clause}. "
+                    "Review every detail before "
+                    "downloading or sending it."
+                )
+            )
+
+            edited_complaint = (
+                st.text_area(
+                    "Editable complaint",
+                    height=430,
+                    key=(
+                        "complaint_draft_editor"
+                    ),
+                )
+            )
+
+            company_name = (
+                st.session_state[
+                    "reporting_information"
+                ].get(
+                    "website_name",
+                    "service",
+                )
+                or "service"
+            )
+
+            safe_company_name = (
+                re.sub(
+                    r"[^A-Za-z0-9_-]+",
+                    "_",
+                    company_name,
+                )
+                .strip("_")
+                .lower()
+                or "service"
+            )
+
+            st.download_button(
+                "Download complaint as TXT",
+                data=(
+                    edited_complaint.encode(
+                        "utf-8"
+                    )
+                ),
+                file_name=(
+                    "fineprint_complaint_"
+                    f"{safe_company_name}_"
+                    f"clause_{active_clause}.txt"
+                ),
+                mime="text/plain",
+                key=(
+                    "download_complaint_txt"
+                ),
+            )
+
 
 else:
     render_html(
