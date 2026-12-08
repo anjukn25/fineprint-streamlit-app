@@ -4,6 +4,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import quote, urlparse
 from uuid import uuid4
 
 import joblib
@@ -811,6 +812,71 @@ def build_complaint_draft(row, reporting_information):
     return "\n".join(lines)
 
 
+def is_valid_email(email_address):
+    """Return True for a simple, well-formed email address."""
+    email_address = str(email_address or "").strip()
+    return bool(
+        re.fullmatch(
+            r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
+            r"@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",
+            email_address,
+        )
+    )
+
+
+def is_valid_http_url(url):
+    """Allow only absolute HTTP or HTTPS contact URLs."""
+    url = str(url or "").strip()
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme.lower() in {"http", "https"}
+        and bool(parsed.netloc)
+        and not any(character.isspace() for character in url)
+    )
+
+
+def build_mailto_link(recipient, subject, body):
+    """Create a user-approved prepared-email link."""
+    return (
+        f"mailto:{quote(str(recipient).strip(), safe='@.+-_')}"
+        f"?subject={quote(str(subject), safe='')}"
+        f"&body={quote(str(body), safe='')}"
+    )
+
+
+def build_tracking_record(
+    existing_record,
+    report_id,
+    clause_number,
+    company,
+    clause,
+    categories,
+    priority,
+    status,
+    notes,
+    complaint_text,
+    updated_at,
+):
+    """Create or update one session-based complaint tracking record."""
+    existing_record = existing_record or {}
+    return {
+        "Report ID": str(report_id),
+        "Clause Number": int(clause_number),
+        "Website/Company": str(company),
+        "Clause": str(clause),
+        "Categories": str(categories),
+        "Priority": str(priority),
+        "Status": str(status),
+        "Notes": str(notes).strip(),
+        "Created At": existing_record.get("Created At", updated_at),
+        "Updated At": str(updated_at),
+        "Complaint Text": str(complaint_text),
+    }
+
+
 def _pdf_text(value):
     """Escape user/model text for ReportLab Paragraph markup."""
     return html.escape(str(value)).replace("\n", "<br/>")
@@ -1218,6 +1284,9 @@ if "reporting_information" not in st.session_state:
         "contact_url": "",
     }
 
+if "complaint_tracker" not in st.session_state:
+    st.session_state["complaint_tracker"] = {}
+
 saved_reporting_information = st.session_state[
     "reporting_information"
 ]
@@ -1480,6 +1549,51 @@ if results is not None:
                 selected_clause_number
             )
 
+            tracking_key = (
+                f"{st.session_state['report_id']}-"
+                f"C{selected_clause_number}"
+            )
+            st.session_state["active_tracking_key"] = tracking_key
+            india_timezone = timezone(
+                timedelta(hours=5, minutes=30)
+            )
+            tracking_time = datetime.now(india_timezone).strftime(
+                "%d %B %Y, %I:%M %p IST"
+            )
+            existing_record = st.session_state[
+                "complaint_tracker"
+            ].get(tracking_key)
+            st.session_state["complaint_tracker"][tracking_key] = (
+                build_tracking_record(
+                    existing_record=existing_record,
+                    report_id=st.session_state["report_id"],
+                    clause_number=selected_clause_number,
+                    company=(
+                        st.session_state["reporting_information"].get(
+                            "website_name",
+                            "",
+                        )
+                    ),
+                    clause=selected_row["Clause"],
+                    categories=selected_row["Detected Categories"],
+                    priority=selected_row["Review Priority"],
+                    status=(
+                        existing_record.get("Status", "Draft")
+                        if existing_record
+                        else "Draft"
+                    ),
+                    notes=(
+                        existing_record.get("Notes", "")
+                        if existing_record
+                        else ""
+                    ),
+                    complaint_text=st.session_state[
+                        "complaint_draft_editor"
+                    ],
+                    updated_at=tracking_time,
+                )
+            )
+
         if st.session_state.get("complaint_draft_editor"):
             active_clause = st.session_state.get(
                 "complaint_clause_number",
@@ -1520,6 +1634,201 @@ if results is not None:
                 mime="text/plain",
                 key="download_complaint_txt",
             )
+
+            render_html(
+                """
+                <div class="panel">
+                    <div class="section-kicker">Contact actions</div>
+                    <div class="section-title">Review and contact the service</div>
+                    <p class="section-copy">
+                        Copy the final complaint, open a prepared email draft,
+                        or visit the official contact page. FinePrint never
+                        sends or submits the complaint automatically.
+                    </p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            st.code(
+                edited_complaint,
+                language=None,
+                wrap_lines=True,
+            )
+            st.caption(
+                "Use the copy icon in the complaint box above. "
+                "Review the recipient and message before sending."
+            )
+
+            official_email = st.session_state[
+                "reporting_information"
+            ].get("official_email", "").strip()
+            contact_page = st.session_state[
+                "reporting_information"
+            ].get("contact_url", "").strip()
+            email_subject = (
+                "Request to review a potentially unfair "
+                "Terms of Service clause"
+            )
+
+            email_action_column, contact_action_column = st.columns(2)
+
+            with email_action_column:
+                if is_valid_email(official_email):
+                    email_link = build_mailto_link(
+                        official_email,
+                        email_subject,
+                        edited_complaint,
+                    )
+                    st.link_button(
+                        "Open prepared email draft",
+                        email_link,
+                        use_container_width=True,
+                    )
+                elif official_email:
+                    st.warning(
+                        "The official email format is invalid. "
+                        "Correct it in Reporting details."
+                    )
+                else:
+                    st.info(
+                        "Add an official email in Reporting details "
+                        "to enable the prepared-email action."
+                    )
+
+            with contact_action_column:
+                if is_valid_http_url(contact_page):
+                    st.link_button(
+                        "Open official contact page",
+                        contact_page,
+                        use_container_width=True,
+                    )
+                elif contact_page:
+                    st.warning(
+                        "The contact-page URL must begin with "
+                        "http:// or https://."
+                    )
+                else:
+                    st.info(
+                        "Add an official contact-page URL in Reporting "
+                        "details to enable this action."
+                    )
+
+            st.caption(
+                "Opening an email draft or contact page does not confirm "
+                "delivery. Mark the complaint as Sent only after you submit it."
+            )
+
+            render_html(
+                """
+                <div class="panel">
+                    <div class="section-kicker">Complaint tracking</div>
+                    <div class="section-title">Update complaint status</div>
+                    <p class="section-copy">
+                        Record whether this complaint is a draft, has been
+                        sent, received a response, or has been resolved.
+                    </p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            tracking_key = st.session_state.get("active_tracking_key")
+            if tracking_key:
+                tracking_record = st.session_state[
+                    "complaint_tracker"
+                ][tracking_key]
+                status_options = [
+                    "Draft",
+                    "Sent",
+                    "Responded",
+                    "Resolved",
+                ]
+                current_status = tracking_record.get("Status", "Draft")
+                status_index = (
+                    status_options.index(current_status)
+                    if current_status in status_options
+                    else 0
+                )
+
+                selected_status = st.selectbox(
+                    "Complaint status",
+                    options=status_options,
+                    index=status_index,
+                    key=f"tracking_status_{tracking_key}",
+                )
+                tracking_notes = st.text_area(
+                    "Tracking notes",
+                    value=tracking_record.get("Notes", ""),
+                    placeholder=(
+                        "Example: Sent through the official support email "
+                        "and saved the confirmation number."
+                    ),
+                    height=120,
+                    key=f"tracking_notes_{tracking_key}",
+                )
+
+                if st.button(
+                    "Update complaint status",
+                    key=f"update_tracking_{tracking_key}",
+                ):
+                    india_timezone = timezone(
+                        timedelta(hours=5, minutes=30)
+                    )
+                    updated_time = datetime.now(india_timezone).strftime(
+                        "%d %B %Y, %I:%M %p IST"
+                    )
+                    st.session_state["complaint_tracker"][tracking_key] = (
+                        build_tracking_record(
+                            existing_record=tracking_record,
+                            report_id=tracking_record["Report ID"],
+                            clause_number=tracking_record["Clause Number"],
+                            company=tracking_record["Website/Company"],
+                            clause=tracking_record["Clause"],
+                            categories=tracking_record["Categories"],
+                            priority=tracking_record["Priority"],
+                            status=selected_status,
+                            notes=tracking_notes,
+                            complaint_text=edited_complaint,
+                            updated_at=updated_time,
+                        )
+                    )
+                    st.success(
+                        f"Complaint status updated to {selected_status}."
+                    )
+
+                tracker_records = list(
+                    st.session_state["complaint_tracker"].values()
+                )
+                tracker_dataframe = pd.DataFrame(tracker_records)
+                display_columns = [
+                    "Report ID",
+                    "Clause Number",
+                    "Website/Company",
+                    "Categories",
+                    "Priority",
+                    "Status",
+                    "Created At",
+                    "Updated At",
+                    "Notes",
+                ]
+                st.dataframe(
+                    tracker_dataframe[display_columns],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                st.download_button(
+                    "Download complaint tracking history as CSV",
+                    data=tracker_dataframe.to_csv(index=False).encode("utf-8"),
+                    file_name="fineprint_complaint_tracking.csv",
+                    mime="text/csv",
+                    key="download_complaint_tracking",
+                )
+                st.caption(
+                    "Tracking records are stored only for the current "
+                    "Streamlit session. Download the CSV before closing "
+                    "or restarting the app."
+                )
 
     render_html(
         """
