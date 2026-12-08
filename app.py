@@ -1,12 +1,28 @@
 import html
 import re
 import unicodedata
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 
 st.set_page_config(
@@ -22,6 +38,7 @@ THEME_CSS = """
 :root {
     --bg: #070b16;
     --surface: rgba(15, 23, 42, 0.72);
+    --surface-strong: rgba(20, 30, 55, 0.92);
     --border: rgba(148, 163, 184, 0.18);
     --text: #f8fafc;
     --muted: #9fb0c7;
@@ -35,30 +52,16 @@ THEME_CSS = """
 }
 
 html, body, [class*="css"] {
-    font-family: Inter, ui-sans-serif, system-ui,
-        -apple-system, BlinkMacSystemFont,
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
         "Segoe UI", sans-serif;
 }
 
 .stApp {
     color: var(--text);
     background:
-        radial-gradient(
-            circle at 12% 18%,
-            rgba(34, 211, 238, 0.10),
-            transparent 27%
-        ),
-        radial-gradient(
-            circle at 88% 12%,
-            rgba(139, 92, 246, 0.13),
-            transparent 30%
-        ),
-        linear-gradient(
-            145deg,
-            #050813 0%,
-            #091121 48%,
-            #070b16 100%
-        );
+        radial-gradient(circle at 12% 18%, rgba(34, 211, 238, 0.10), transparent 27%),
+        radial-gradient(circle at 88% 12%, rgba(139, 92, 246, 0.13), transparent 30%),
+        linear-gradient(145deg, #050813 0%, #091121 48%, #070b16 100%);
     min-height: 100vh;
     overflow-x: hidden;
 }
@@ -79,79 +82,35 @@ html, body, [class*="css"] {
 .stApp::before {
     top: -13rem;
     left: -10rem;
-    background: linear-gradient(
-        135deg,
-        var(--cyan),
-        var(--blue)
-    );
-    animation:
-        orbFloatOne 15s ease-in-out
-        infinite alternate;
+    background: linear-gradient(135deg, var(--cyan), var(--blue));
+    animation: orbFloatOne 15s ease-in-out infinite alternate;
 }
 
 .stApp::after {
     right: -11rem;
     bottom: -15rem;
-    background: linear-gradient(
-        135deg,
-        var(--violet),
-        #ec4899
-    );
-    animation:
-        orbFloatTwo 18s ease-in-out
-        infinite alternate;
+    background: linear-gradient(135deg, var(--violet), #ec4899);
+    animation: orbFloatTwo 18s ease-in-out infinite alternate;
 }
 
 @keyframes orbFloatOne {
-    0% {
-        transform:
-            translate3d(0, 0, 0)
-            scale(1);
-    }
-
-    100% {
-        transform:
-            translate3d(11rem, 8rem, 0)
-            scale(1.16);
-    }
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    100% { transform: translate3d(11rem, 8rem, 0) scale(1.16); }
 }
 
 @keyframes orbFloatTwo {
-    0% {
-        transform:
-            translate3d(0, 0, 0)
-            scale(1.08);
-    }
-
-    100% {
-        transform:
-            translate3d(-12rem, -7rem, 0)
-            scale(0.92);
-    }
+    0% { transform: translate3d(0, 0, 0) scale(1.08); }
+    100% { transform: translate3d(-12rem, -7rem, 0) scale(0.92); }
 }
 
 @keyframes shimmer {
-    0% {
-        transform: translateX(-130%);
-    }
-
-    100% {
-        transform: translateX(160%);
-    }
+    0% { transform: translateX(-130%); }
+    100% { transform: translateX(160%); }
 }
 
 @keyframes pulseDot {
-    0%, 100% {
-        box-shadow:
-            0 0 0 0
-            rgba(34, 211, 238, 0.35);
-    }
-
-    50% {
-        box-shadow:
-            0 0 0 8px
-            rgba(34, 211, 238, 0);
-    }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.35); }
+    50% { box-shadow: 0 0 0 8px rgba(34, 211, 238, 0); }
 }
 
 [data-testid="stHeader"] {
@@ -177,8 +136,7 @@ footer {
     overflow: hidden;
     padding: 2.2rem 2.35rem;
     margin-bottom: 1.35rem;
-    border:
-        1px solid var(--border);
+    border: 1px solid var(--border);
     border-radius: 24px;
     background: linear-gradient(
         135deg,
@@ -187,9 +145,7 @@ footer {
     );
     backdrop-filter: blur(22px);
     -webkit-backdrop-filter: blur(22px);
-    box-shadow:
-        0 24px 80px
-        rgba(0, 0, 0, 0.34);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.34);
 }
 
 .hero-card::after {
@@ -200,14 +156,8 @@ footer {
     width: 40%;
     height: 230%;
     transform: rotate(22deg);
-    background: linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 255, 255, 0.08),
-        transparent
-    );
-    animation:
-        shimmer 9s ease-in-out infinite;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
+    animation: shimmer 9s ease-in-out infinite;
     pointer-events: none;
 }
 
@@ -225,23 +175,14 @@ footer {
     height: 54px;
     border-radius: 16px;
     font-size: 1.8rem;
-    background: linear-gradient(
-        135deg,
-        rgba(34, 211, 238, 0.24),
-        rgba(139, 92, 246, 0.30)
-    );
-    border:
-        1px solid
-        rgba(103, 232, 249, 0.28);
-    box-shadow:
-        0 12px 30px
-        rgba(34, 211, 238, 0.12);
+    background: linear-gradient(135deg, rgba(34,211,238,.24), rgba(139,92,246,.30));
+    border: 1px solid rgba(103, 232, 249, 0.28);
+    box-shadow: 0 12px 30px rgba(34, 211, 238, 0.12);
 }
 
 .brand-title {
     margin: 0;
-    font-size:
-        clamp(2.25rem, 6vw, 4.2rem);
+    font-size: clamp(2.25rem, 6vw, 4.2rem);
     line-height: 0.95;
     letter-spacing: -0.055em;
     font-weight: 850;
@@ -249,12 +190,7 @@ footer {
 }
 
 .gradient-text {
-    background: linear-gradient(
-        90deg,
-        #67e8f9,
-        #a78bfa 52%,
-        #f0abfc
-    );
+    background: linear-gradient(90deg, #67e8f9, #a78bfa 52%, #f0abfc);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -284,11 +220,8 @@ footer {
     font-size: 0.78rem;
     font-weight: 700;
     letter-spacing: 0.02em;
-    background:
-        rgba(30, 41, 59, 0.78);
-    border:
-        1px solid
-        rgba(148, 163, 184, 0.18);
+    background: rgba(30, 41, 59, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.18);
 }
 
 .live-dot {
@@ -302,15 +235,12 @@ footer {
 .panel {
     padding: 1.35rem 1.45rem 1.1rem;
     margin: 1rem 0;
-    border:
-        1px solid var(--border);
+    border: 1px solid var(--border);
     border-radius: 20px;
     background: var(--surface);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
-    box-shadow:
-        0 18px 54px
-        rgba(0, 0, 0, 0.22);
+    box-shadow: 0 18px 54px rgba(0, 0, 0, 0.22);
 }
 
 .section-kicker {
@@ -338,30 +268,16 @@ footer {
     min-height: 230px;
     color: #edf5ff !important;
     caret-color: var(--cyan);
-    background:
-        rgba(5, 10, 24, 0.82)
-        !important;
-    border:
-        1px solid
-        rgba(103, 232, 249, 0.18)
-        !important;
+    background: rgba(5, 10, 24, 0.82) !important;
+    border: 1px solid rgba(103, 232, 249, 0.18) !important;
     border-radius: 16px !important;
-    box-shadow:
-        inset 0 1px 0
-        rgba(255, 255, 255, 0.025);
-    transition:
-        border-color 0.2s ease,
-        box-shadow 0.2s ease;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.025);
+    transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
 }
 
 .stTextArea textarea:focus {
-    border-color:
-        rgba(34, 211, 238, 0.74)
-        !important;
-    box-shadow:
-        0 0 0 4px
-        rgba(34, 211, 238, 0.10)
-        !important;
+    border-color: rgba(34, 211, 238, 0.74) !important;
+    box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.10) !important;
 }
 
 .stTextArea textarea::placeholder {
@@ -371,35 +287,21 @@ footer {
 .stTextInput input {
     color: #edf5ff !important;
     caret-color: var(--cyan);
-    background:
-        rgba(5, 10, 24, 0.82)
-        !important;
-    border:
-        1px solid
-        rgba(103, 232, 249, 0.18)
-        !important;
+    background: rgba(5, 10, 24, 0.82) !important;
+    border: 1px solid rgba(103, 232, 249, 0.18) !important;
     border-radius: 12px !important;
 }
 
 .stTextInput input:focus {
-    border-color:
-        rgba(34, 211, 238, 0.74)
-        !important;
-    box-shadow:
-        0 0 0 4px
-        rgba(34, 211, 238, 0.10)
-        !important;
+    border-color: rgba(34, 211, 238, 0.74) !important;
+    box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.10) !important;
 }
 
 [data-testid="stExpander"] {
     margin: 0.65rem 0 1.2rem;
-    border:
-        1px solid var(--border)
-        !important;
+    border: 1px solid var(--border) !important;
     border-radius: 16px !important;
-    background:
-        rgba(15, 23, 42, 0.62)
-        !important;
+    background: rgba(15, 23, 42, 0.62) !important;
 }
 
 .stButton > button,
@@ -411,34 +313,21 @@ footer {
     color: #ffffff !important;
     font-weight: 800 !important;
     letter-spacing: 0.01em;
-    background: linear-gradient(
-        100deg,
-        #0891b2,
-        #4f46e5 52%,
-        #7c3aed
-    ) !important;
-    box-shadow:
-        0 12px 30px
-        rgba(79, 70, 229, 0.28);
-    transition:
-        transform 0.2s ease,
-        box-shadow 0.2s ease,
-        filter 0.2s ease;
+    background: linear-gradient(100deg, #0891b2, #4f46e5 52%, #7c3aed) !important;
+    box-shadow: 0 12px 30px rgba(79, 70, 229, 0.28);
+    transition: transform .2s ease, box-shadow .2s ease, filter .2s ease;
 }
 
 .stButton > button:hover,
 .stDownloadButton > button:hover {
     transform: translateY(-2px);
     filter: brightness(1.12);
-    box-shadow:
-        0 17px 38px
-        rgba(79, 70, 229, 0.38);
+    box-shadow: 0 17px 38px rgba(79, 70, 229, 0.38);
 }
 
 .metric-grid {
     display: grid;
-    grid-template-columns:
-        repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.9rem;
     margin: 1.15rem 0 1.35rem;
 }
@@ -448,25 +337,15 @@ footer {
     overflow: hidden;
     padding: 1.15rem 1.2rem;
     border-radius: 17px;
-    background: linear-gradient(
-        145deg,
-        rgba(22, 32, 58, 0.92),
-        rgba(12, 20, 39, 0.82)
-    );
-    border:
-        1px solid var(--border);
-    box-shadow:
-        0 14px 38px
-        rgba(0, 0, 0, 0.20);
-    transition:
-        transform 0.2s ease,
-        border-color 0.2s ease;
+    background: linear-gradient(145deg, rgba(22,32,58,.92), rgba(12,20,39,.82));
+    border: 1px solid var(--border);
+    box-shadow: 0 14px 38px rgba(0,0,0,.20);
+    transition: transform .2s ease, border-color .2s ease;
 }
 
 .metric-card:hover {
     transform: translateY(-4px);
-    border-color:
-        rgba(103, 232, 249, 0.34);
+    border-color: rgba(103, 232, 249, 0.34);
 }
 
 .metric-label {
@@ -485,32 +364,17 @@ footer {
     font-weight: 850;
 }
 
-.metric-card.cyan {
-    border-top:
-        3px solid var(--cyan);
-}
-
-.metric-card.rose {
-    border-top:
-        3px solid var(--red);
-}
-
-.metric-card.green {
-    border-top:
-        3px solid var(--green);
-}
+.metric-card.cyan { border-top: 3px solid var(--cyan); }
+.metric-card.rose { border-top: 3px solid var(--red); }
+.metric-card.green { border-top: 3px solid var(--green); }
 
 .table-shell {
     overflow-x: auto;
     margin: 0.65rem 0 1.4rem;
-    border:
-        1px solid var(--border);
+    border: 1px solid var(--border);
     border-radius: 17px;
-    background:
-        rgba(7, 13, 27, 0.76);
-    box-shadow:
-        0 16px 44px
-        rgba(0, 0, 0, 0.20);
+    background: rgba(7, 13, 27, 0.76);
+    box-shadow: 0 16px 44px rgba(0,0,0,.20);
 }
 
 .result-table {
@@ -522,10 +386,8 @@ footer {
 .result-table th {
     padding: 0.92rem 0.9rem;
     color: #a5f3fc;
-    background:
-        rgba(30, 41, 59, 0.92);
-    border-bottom:
-        1px solid var(--border);
+    background: rgba(30, 41, 59, 0.92);
+    border-bottom: 1px solid var(--border);
     font-size: 0.72rem;
     letter-spacing: 0.07em;
     text-transform: uppercase;
@@ -535,30 +397,14 @@ footer {
 .result-table td {
     padding: 0.86rem 0.9rem;
     color: #dce7f6;
-    border-bottom:
-        1px solid
-        rgba(148, 163, 184, 0.10);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.10);
     vertical-align: top;
 }
 
-.result-table tr:last-child td {
-    border-bottom: 0;
-}
-
-.result-table tbody tr {
-    transition:
-        background 0.18s ease;
-}
-
-.result-table tbody tr:hover {
-    background:
-        rgba(34, 211, 238, 0.055);
-}
-
-.result-table .clause-cell {
-    min-width: 360px;
-    line-height: 1.5;
-}
+.result-table tr:last-child td { border-bottom: 0; }
+.result-table tbody tr { transition: background .18s ease; }
+.result-table tbody tr:hover { background: rgba(34, 211, 238, 0.055); }
+.result-table .clause-cell { min-width: 360px; line-height: 1.5; }
 
 .verdict-chip,
 .priority-chip {
@@ -571,96 +417,35 @@ footer {
     white-space: nowrap;
 }
 
-.verdict-fair {
-    color: #86efac;
-    background:
-        rgba(34, 197, 94, 0.12);
-}
-
-.verdict-unfair {
-    color: #fda4af;
-    background:
-        rgba(244, 63, 94, 0.13);
-}
-
-.priority-none {
-    color: #86efac;
-    background:
-        rgba(34, 197, 94, 0.10);
-}
-
-.priority-low {
-    color: #fcd34d;
-    background:
-        rgba(245, 158, 11, 0.12);
-}
-
-.priority-medium {
-    color: #fdba74;
-    background:
-        rgba(249, 115, 22, 0.13);
-}
-
-.priority-high {
-    color: #fda4af;
-    background:
-        rgba(244, 63, 94, 0.14);
-}
+.verdict-fair { color: #86efac; background: rgba(34,197,94,.12); }
+.verdict-unfair { color: #fda4af; background: rgba(244,63,94,.13); }
+.priority-none { color: #86efac; background: rgba(34,197,94,.10); }
+.priority-low { color: #fcd34d; background: rgba(245,158,11,.12); }
+.priority-medium { color: #fdba74; background: rgba(249,115,22,.13); }
+.priority-high { color: #fda4af; background: rgba(244,63,94,.14); }
 
 .clause-card {
     position: relative;
     overflow: hidden;
     padding: 1.1rem 1.2rem 1.05rem;
     margin: 0 0 0.85rem;
-    border:
-        1px solid var(--border);
-    border-left:
-        4px solid var(--accent);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
     border-radius: 16px;
-    background: linear-gradient(
-        135deg,
-        var(--card-bg),
-        rgba(12, 20, 38, 0.78)
-    );
-    box-shadow:
-        0 12px 34px
-        rgba(0, 0, 0, 0.18);
-    transition:
-        transform 0.2s ease,
-        border-color 0.2s ease,
-        box-shadow 0.2s ease;
+    background: linear-gradient(135deg, var(--card-bg), rgba(12,20,38,.78));
+    box-shadow: 0 12px 34px rgba(0,0,0,.18);
+    transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
 }
 
 .clause-card:hover {
     transform: translateX(5px);
-    box-shadow:
-        0 17px 42px
-        rgba(0, 0, 0, 0.28);
+    box-shadow: 0 17px 42px rgba(0,0,0,.28);
 }
 
-.clause-card.priority-none {
-    --accent: #22c55e;
-    --card-bg:
-        rgba(34, 197, 94, 0.09);
-}
-
-.clause-card.priority-low {
-    --accent: #f59e0b;
-    --card-bg:
-        rgba(245, 158, 11, 0.09);
-}
-
-.clause-card.priority-medium {
-    --accent: #f97316;
-    --card-bg:
-        rgba(249, 115, 22, 0.10);
-}
-
-.clause-card.priority-high {
-    --accent: #fb7185;
-    --card-bg:
-        rgba(244, 63, 94, 0.11);
-}
+.clause-card.priority-none { --accent: #22c55e; --card-bg: rgba(34,197,94,.09); }
+.clause-card.priority-low { --accent: #f59e0b; --card-bg: rgba(245,158,11,.09); }
+.clause-card.priority-medium { --accent: #f97316; --card-bg: rgba(249,115,22,.10); }
+.clause-card.priority-high { --accent: #fb7185; --card-bg: rgba(244,63,94,.11); }
 
 .clause-head {
     display: flex;
@@ -694,11 +479,8 @@ footer {
 .meta-pill {
     padding: 0.32rem 0.55rem;
     border-radius: 8px;
-    background:
-        rgba(15, 23, 42, 0.70);
-    border:
-        1px solid
-        rgba(148, 163, 184, 0.12);
+    background: rgba(15, 23, 42, 0.70);
+    border: 1px solid rgba(148,163,184,.12);
 }
 
 .empty-card,
@@ -706,508 +488,258 @@ footer {
     padding: 1rem 1.1rem;
     border-radius: 14px;
     color: #dbeafe;
-    background:
-        rgba(30, 41, 59, 0.72);
-    border:
-        1px solid var(--border);
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid var(--border);
 }
 
 .error-card {
     color: #fecdd3;
-    background:
-        rgba(127, 29, 29, 0.28);
-    border-color:
-        rgba(251, 113, 133, 0.30);
+    background: rgba(127, 29, 29, 0.28);
+    border-color: rgba(251, 113, 133, 0.30);
 }
 
 @media (max-width: 760px) {
-    .main .block-container {
-        padding:
-            1.1rem 0.85rem 3rem;
-    }
-
-    .hero-card {
-        padding: 1.45rem 1.2rem;
-        border-radius: 19px;
-    }
-
-    .brand-icon {
-        width: 46px;
-        height: 46px;
-    }
-
-    .metric-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .hero-copy {
-        font-size: 0.98rem;
-    }
-
-    .clause-head {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 0.55rem;
-    }
+    .main .block-container { padding: 1.1rem 0.85rem 3rem; }
+    .hero-card { padding: 1.45rem 1.2rem; border-radius: 19px; }
+    .brand-icon { width: 46px; height: 46px; }
+    .metric-grid { grid-template-columns: 1fr; }
+    .hero-copy { font-size: 0.98rem; }
+    .clause-head { align-items: flex-start; flex-direction: column; gap: .55rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-        animation-duration:
-            0.01ms !important;
-        animation-iteration-count:
-            1 !important;
-        scroll-behavior:
-            auto !important;
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
     }
 }
 </style>
 """
 
-
 def render_html(content, **_ignored_options):
-    """
-    Render trusted application HTML without
-    Markdown indentation rules.
-    """
+    """Render trusted application HTML without Markdown indentation rules."""
     st.html(content)
 
 
 render_html(THEME_CSS)
 
 
-@st.cache_resource(
-    show_spinner=(
-        "Loading the FinePrint "
-        "analysis engine..."
-    )
-)
+@st.cache_resource(show_spinner="Loading the FinePrint analysis engine...")
 def load_pipeline():
-    pipeline_path = Path(
-        __file__
-    ).with_name(
+    pipeline_path = Path(__file__).with_name(
         "fineprint_pipeline_bundle.joblib"
     )
-
     if not pipeline_path.exists():
         raise FileNotFoundError(
-            "fineprint_pipeline_bundle.joblib "
-            "must be stored beside app.py"
+            "fineprint_pipeline_bundle.joblib must be stored beside app.py"
         )
-
-    return joblib.load(
-        pipeline_path
-    )
+    return joblib.load(pipeline_path)
 
 
 try:
     PIPELINE = load_pipeline()
-
 except Exception as error:
     render_html(
-        (
-            '<div class="error-card">'
-            "<strong>Model loading failed:</strong> "
-            f"{html.escape(str(error))}"
-            "</div>"
-        )
+        f'<div class="error-card"><strong>Model loading failed:</strong> '
+        f'{html.escape(str(error))}</div>',
+        unsafe_allow_html=True,
     )
-
     st.stop()
 
 
-BINARY = PIPELINE[
-    "binary_bundle"
-]
-
-MULTILABEL = PIPELINE[
-    "multilabel_bundle"
-]
-
-LABEL_NAMES = MULTILABEL[
-    "label_names"
-]
-
-INTEGRATION_RULE = PIPELINE[
-    "integration_rule"
-]
-
-PRIORITY = PIPELINE[
-    "review_priority_thresholds"
-]
+BINARY = PIPELINE["binary_bundle"]
+MULTILABEL = PIPELINE["multilabel_bundle"]
+LABEL_NAMES = MULTILABEL["label_names"]
+INTEGRATION_RULE = PIPELINE["integration_rule"]
+PRIORITY = PIPELINE["review_priority_thresholds"]
 
 
 def normalize_text(text):
-    text = unicodedata.normalize(
-        "NFKC",
-        str(text),
-    )
-
-    text = text.replace(
-        "\u00A0",
-        " ",
-    )
-
-    return re.sub(
-        r"\s+",
-        " ",
-        text,
-    ).strip()
+    text = unicodedata.normalize("NFKC", str(text)).replace("\u00A0", " ")
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def split_document(text):
-    blocks = re.split(
-        r"\n+|(?<=[.!?])\s+",
-        str(text),
-    )
-
+    blocks = re.split(r"\n+|(?<=[.!?])\s+", str(text))
     clauses = []
-
     for block in blocks:
-        normalized = normalize_text(
-            block
-        )
-
-        if len(
-            normalized.split()
-        ) >= 4:
-            clauses.append(
-                normalized
-            )
-
+        normalized = normalize_text(block)
+        if len(normalized.split()) >= 4:
+            clauses.append(normalized)
     return clauses
 
 
 def analyze_document(text):
     clauses = split_document(text)
-
     if not clauses:
         raise ValueError(
-            "Enter at least one complete "
-            "clause containing four or "
-            "more words."
+            "Enter at least one complete clause containing four or more words."
         )
 
-    binary_features = (
-        BINARY["vectorizer"]
-        .transform(clauses)
-    )
-
-    unfair_probabilities = (
-        BINARY["model"]
-        .predict_proba(
-            binary_features
-        )[:, 1]
-    )
-
+    binary_features = BINARY["vectorizer"].transform(clauses)
+    unfair_probabilities = BINARY["model"].predict_proba(binary_features)[:, 1]
     binary_predictions = (
-        unfair_probabilities
-        >= BINARY["threshold"]
+        unfair_probabilities >= BINARY["threshold"]
     ).astype(int)
 
-    category_features = (
-        MULTILABEL["vectorizer"]
-        .transform(clauses)
+    category_features = MULTILABEL["vectorizer"].transform(clauses)
+    category_probabilities = MULTILABEL["model"].predict_proba(
+        category_features
     )
-
-    category_probabilities = (
-        MULTILABEL["model"]
-        .predict_proba(
-            category_features
-        )
-    )
-
     category_predictions = (
-        category_probabilities
-        >= MULTILABEL["thresholds"]
+        category_probabilities >= MULTILABEL["thresholds"]
     ).astype(int)
+    any_category = (category_predictions.sum(axis=1) > 0).astype(int)
 
-    any_category = (
-        category_predictions.sum(
-            axis=1
-        ) > 0
-    ).astype(int)
-
-    if (
-        INTEGRATION_RULE
-        == "Binary Only"
-    ):
-        final_predictions = (
-            binary_predictions
-        )
-
-    elif (
-        INTEGRATION_RULE
-        == "Categories Only"
-    ):
-        final_predictions = (
-            any_category
-        )
-
+    if INTEGRATION_RULE == "Binary Only":
+        final_predictions = binary_predictions
+    elif INTEGRATION_RULE == "Categories Only":
+        final_predictions = any_category
     else:
-        final_predictions = (
-            np.logical_or(
-                binary_predictions,
-                any_category,
-            ).astype(int)
-        )
+        final_predictions = np.logical_or(
+            binary_predictions,
+            any_category,
+        ).astype(int)
 
     rows = []
-
-    for index, clause in enumerate(
-        clauses
-    ):
-        category_ids = np.where(
-            category_predictions[
-                index
-            ] == 1
-        )[0].tolist()
-
-        categories = [
-            LABEL_NAMES[
-                int(label_id)
-            ]
-            for label_id
-            in category_ids
-        ]
-
+    for index, clause in enumerate(clauses):
+        category_ids = np.where(category_predictions[index] == 1)[0].tolist()
+        categories = [LABEL_NAMES[int(label_id)] for label_id in category_ids]
         category_scores = [
-            float(
-                category_probabilities[
-                    index,
-                    label_id,
-                ]
-            )
-            for label_id
-            in category_ids
+            float(category_probabilities[index, label_id])
+            for label_id in category_ids
         ]
 
-        is_unfair = bool(
-            final_predictions[
-                index
-            ]
+        is_unfair = bool(final_predictions[index])
+        unfair_probability = float(unfair_probabilities[index])
+        confidence = (
+            max([unfair_probability] + category_scores)
+            if is_unfair
+            else 1.0 - unfair_probability
         )
-
-        unfair_probability = float(
-            unfair_probabilities[
-                index
-            ]
-        )
-
-        if is_unfair:
-            confidence = max(
-                [unfair_probability]
-                + category_scores
-            )
-
-        else:
-            confidence = (
-                1.0
-                - unfair_probability
-            )
 
         if not is_unfair:
             review_priority = "NONE"
-
-        elif (
-            confidence
-            >= PRIORITY["high"]
-        ):
+        elif confidence >= PRIORITY["high"]:
             review_priority = "HIGH"
-
-        elif (
-            confidence
-            >= PRIORITY["medium"]
-        ):
+        elif confidence >= PRIORITY["medium"]:
             review_priority = "MEDIUM"
-
         else:
             review_priority = "LOW"
 
         rows.append(
             {
-                "Clause Number": (
-                    index + 1
-                ),
+                "Clause Number": index + 1,
                 "Clause": clause,
-                "Verdict": (
-                    "POTENTIALLY UNFAIR"
-                    if is_unfair
-                    else "FAIR"
-                ),
-                "Unfair Probability": (
-                    unfair_probability
-                ),
-                "Confidence": (
-                    confidence
-                ),
-                "Review Priority": (
-                    review_priority
-                ),
+                "Verdict": "POTENTIALLY UNFAIR" if is_unfair else "FAIR",
+                "Unfair Probability": unfair_probability,
+                "Confidence": confidence,
+                "Review Priority": review_priority,
                 "Detected Categories": (
-                    " | ".join(
-                        categories
-                    )
-                    if categories
-                    else "None"
+                    " | ".join(categories) if categories else "None"
                 ),
             }
         )
 
-    return pd.DataFrame(
-        rows
-    )
+    return pd.DataFrame(rows)
 
 
-def build_complaint_draft(
-    row,
-    reporting_information,
-):
-    """
-    Create an editable evidence-based
-    complaint draft.
-    """
+def build_complaint_draft(row, reporting_information):
+    """Create an editable evidence-based complaint draft."""
     company = str(
-        reporting_information.get(
-            "website_name",
-            "",
-        )
+        reporting_information.get("website_name", "")
         or "the service provider"
     ).strip()
-
     official_email = str(
-        reporting_information.get(
-            "official_email",
-            "",
-        )
-        or ""
+        reporting_information.get("official_email", "") or ""
     ).strip()
-
     terms_url = str(
-        reporting_information.get(
-            "terms_url",
-            "",
-        )
-        or ""
+        reporting_information.get("terms_url", "") or ""
     ).strip()
-
     contact_url = str(
-        reporting_information.get(
-            "contact_url",
-            "",
-        )
-        or ""
+        reporting_information.get("contact_url", "") or ""
     ).strip()
 
-    clause = str(
-        row["Clause"]
-    ).strip()
+    clause = str(row["Clause"]).strip()
+    categories = str(row["Detected Categories"]).strip()
+    category_lower = categories.lower()
 
-    categories = str(
-        row["Detected Categories"]
-    ).strip()
-
-    category_lower = (
-        categories.lower()
-    )
+    recommendations = []
 
     if "termination" in category_lower:
-        requested_action = (
-            "Please consider adding reasonable "
-            "notice, a clear explanation, and an "
-            "accessible appeal or review process."
+        recommendations.append(
+            "Please consider adding reasonable notice, a clear explanation, "
+            "and an accessible appeal or review process."
         )
 
-    elif "change" in category_lower:
-        requested_action = (
-            "Please consider providing advance "
-            "notice, a clear explanation of material "
-            "changes, and a reasonable opportunity "
-            "for users to respond."
+    if "change" in category_lower:
+        recommendations.append(
+            "Please consider providing advance notice, a clear explanation "
+            "of material changes, and a reasonable opportunity for users "
+            "to respond."
         )
 
-    elif "arbitration" in category_lower:
-        requested_action = (
-            "Please clearly explain the dispute-"
-            "resolution process and consider providing "
-            "a reasonable opt-out or alternative "
+    if "arbitration" in category_lower:
+        recommendations.append(
+            "Please clearly explain the dispute-resolution process and "
+            "consider providing a reasonable opt-out or alternative "
             "review mechanism."
         )
 
-    elif (
-        "liability" in category_lower
-        or "limitation" in category_lower
-    ):
-        requested_action = (
-            "Please clarify the scope of this "
-            "limitation and consider adding reasonable "
-            "exceptions and available remedies."
+    if "liability" in category_lower or "limitation" in category_lower:
+        recommendations.append(
+            "Please clarify the scope of this limitation and consider "
+            "adding reasonable exceptions and available remedies."
         )
 
-    else:
-        requested_action = (
-            "Please clarify this clause and consider "
-            "revising it to provide users with clearer "
-            "notice, reasons, safeguards, and review options."
+    if not recommendations:
+        recommendations.append(
+            "Please clarify this clause and consider revising it to provide "
+            "users with clearer notice, reasons, safeguards, and review options."
         )
+
+    requested_action = (
+        "Requested review actions:\n"
+        + "\n".join(
+            f"- {recommendation}"
+            for recommendation in recommendations
+        )
+    )
 
     lines = [
-        (
-            "Subject: Request to review a potentially "
-            "unfair Terms of Service clause"
-        ),
+        "Subject: Request to review a potentially unfair Terms of Service clause",
     ]
 
     if official_email:
-        lines.append(
-            f"To: {official_email}"
-        )
+        lines.append(f"To: {official_email}")
 
     lines.extend(
         [
             "",
-            (
-                f"Dear {company} "
-                "Support or Legal Team,"
-            ),
+            f"Dear {company} Support or Legal Team,",
             "",
             (
-                "I am requesting a review of the "
-                "following clause from your "
-                "Terms of Service:"
+                "I am requesting a review of the following clause from "
+                "your Terms of Service:"
             ),
             "",
             f'“{clause}”',
             "",
             "FinePrint assessment evidence:",
-            (
-                "- Clause number: "
-                f"{int(row['Clause Number'])}"
-            ),
-            (
-                "- Detected category: "
-                f"{categories}"
-            ),
+            f"- Clause number: {int(row['Clause Number'])}",
+            f"- Detected category: {categories}",
             (
                 "- Potentially unfair probability: "
                 f"{float(row['Unfair Probability']):.2%}"
             ),
-            (
-                "- Model confidence: "
-                f"{float(row['Confidence']):.2%}"
-            ),
-            (
-                "- Review priority: "
-                f"{row['Review Priority']}"
-            ),
+            f"- Model confidence: {float(row['Confidence']):.2%}",
+            f"- Review priority: {row['Review Priority']}",
             "",
             (
-                "FinePrint identified this clause as "
-                "potentially unfair and suitable for "
-                "human review. This automated assessment "
-                "is not a legal determination."
+                "FinePrint identified this clause as potentially unfair and "
+                "suitable for human review. This automated assessment is "
+                "not a legal determination."
             ),
             "",
             requested_action,
@@ -1215,28 +747,17 @@ def build_complaint_draft(
     )
 
     if terms_url:
-        lines.extend(
-            [
-                "",
-                f"Terms source: {terms_url}",
-            ]
-        )
+        lines.extend(["", f"Terms source: {terms_url}"])
 
     if contact_url:
-        lines.append(
-            (
-                "Official contact page: "
-                f"{contact_url}"
-            )
-        )
+        lines.append(f"Official contact page: {contact_url}")
 
     lines.extend(
         [
             "",
             (
-                "Thank you for reviewing this request "
-                "and clarifying how the clause "
-                "protects users."
+                "Thank you for reviewing this request and clarifying how "
+                "the clause protects users."
             ),
             "",
             "Sincerely,",
@@ -1244,70 +765,333 @@ def build_complaint_draft(
         ]
     )
 
-    return "\n".join(
-        lines
+    return "\n".join(lines)
+
+
+def _pdf_text(value):
+    """Escape user/model text for ReportLab Paragraph markup."""
+    return html.escape(str(value)).replace("\n", "<br/>")
+
+
+def build_evidence_dataframe(
+    results,
+    reporting_information,
+    report_id,
+    generated_at,
+):
+    """Add report and website metadata to every analysed clause."""
+    clause_results = results.reset_index(drop=True).copy()
+    metadata = pd.DataFrame(
+        {
+            "Report ID": [report_id] * len(clause_results),
+            "Generated At": [generated_at] * len(clause_results),
+            "Website/Company": [
+                reporting_information.get("website_name", "")
+            ] * len(clause_results),
+            "Terms URL": [
+                reporting_information.get("terms_url", "")
+            ] * len(clause_results),
+            "Official Email": [
+                reporting_information.get("official_email", "")
+            ] * len(clause_results),
+            "Official Contact Page": [
+                reporting_information.get("contact_url", "")
+            ] * len(clause_results),
+        }
+    )
+    return pd.concat([metadata, clause_results], axis=1)
+
+
+def build_evidence_pdf(
+    results,
+    reporting_information,
+    report_id,
+    generated_at,
+    complaint_draft="",
+):
+    """Build a complete FinePrint evidence report in memory."""
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=17 * mm,
+        bottomMargin=17 * mm,
+        title="FinePrint Evidence Report",
+        author="FinePrint",
     )
 
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "FinePrintTitle",
+        parent=styles["Title"],
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#1E3A8A"),
+        fontSize=22,
+        leading=27,
+        spaceAfter=8,
+    )
+    heading_style = ParagraphStyle(
+        "FinePrintHeading",
+        parent=styles["Heading2"],
+        textColor=colors.HexColor("#1E3A8A"),
+        fontSize=14,
+        leading=18,
+        spaceBefore=10,
+        spaceAfter=7,
+    )
+    body_style = ParagraphStyle(
+        "FinePrintBody",
+        parent=styles["BodyText"],
+        fontSize=9.5,
+        leading=14,
+        textColor=colors.HexColor("#1F2937"),
+    )
+    small_style = ParagraphStyle(
+        "FinePrintSmall",
+        parent=body_style,
+        fontSize=8,
+        leading=11,
+        textColor=colors.HexColor("#475569"),
+    )
 
-def render_results_table(
-    results
-):
-    rows = []
+    story = [
+        Paragraph("FinePrint Evidence Report", title_style),
+        Paragraph(
+            _pdf_text(f"Report ID: {report_id}"),
+            small_style,
+        ),
+        Paragraph(
+            _pdf_text(f"Generated: {generated_at}"),
+            small_style,
+        ),
+        Spacer(1, 7 * mm),
+        Paragraph("Website and source information", heading_style),
+    ]
 
-    for _, row in (
-        results.iterrows()
-    ):
-        if (
-            row["Verdict"]
-            == "POTENTIALLY UNFAIR"
-        ):
-            verdict_class = (
-                "verdict-unfair"
-            )
+    website_data = [
+        [
+            Paragraph("Website/company", body_style),
+            Paragraph(
+                _pdf_text(
+                    reporting_information.get("website_name", "")
+                    or "Not provided"
+                ),
+                body_style,
+            ),
+        ],
+        [
+            Paragraph("Terms URL", body_style),
+            Paragraph(
+                _pdf_text(
+                    reporting_information.get("terms_url", "")
+                    or "Not provided"
+                ),
+                body_style,
+            ),
+        ],
+        [
+            Paragraph("Official email", body_style),
+            Paragraph(
+                _pdf_text(
+                    reporting_information.get("official_email", "")
+                    or "Not provided"
+                ),
+                body_style,
+            ),
+        ],
+        [
+            Paragraph("Contact page", body_style),
+            Paragraph(
+                _pdf_text(
+                    reporting_information.get("contact_url", "")
+                    or "Not provided"
+                ),
+                body_style,
+            ),
+        ],
+    ]
+    website_table = Table(
+        website_data,
+        colWidths=[42 * mm, 120 * mm],
+        repeatRows=0,
+    )
+    website_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#E0F2FE")),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    story.extend([website_table, Spacer(1, 6 * mm)])
 
-        else:
-            verdict_class = (
-                "verdict-fair"
-            )
-
-        priority_class = (
-            "priority-"
-            + str(
-                row[
-                    "Review Priority"
-                ]
-            ).lower()
+    unfair_results = results[
+        results["Verdict"] == "POTENTIALLY UNFAIR"
+    ]
+    fair_count = len(results) - len(unfair_results)
+    high_priority_count = int(
+        (unfair_results["Review Priority"] == "HIGH").sum()
+    )
+    category_names = set()
+    for categories in unfair_results["Detected Categories"].tolist():
+        category_names.update(
+            category.strip()
+            for category in str(categories).split("|")
+            if category.strip() and category.strip().lower() != "none"
         )
 
+    story.append(Paragraph("Analysis summary", heading_style))
+    summary_data = [
+        ["Total clauses", str(len(results))],
+        ["Potentially unfair", str(len(unfair_results))],
+        ["Fair", str(fair_count)],
+        ["High-priority clauses", str(high_priority_count)],
+        ["Categories detected", str(len(category_names))],
+    ]
+    summary_table = Table(
+        summary_data,
+        colWidths=[82 * mm, 80 * mm],
+    )
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EEF2FF")),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    story.extend([summary_table, Spacer(1, 6 * mm)])
+
+    story.append(Paragraph("Flagged clauses", heading_style))
+    if unfair_results.empty:
+        story.append(
+            Paragraph(
+                "No potentially unfair clauses were identified.",
+                body_style,
+            )
+        )
+    else:
+        for _, row in unfair_results.iterrows():
+            story.extend(
+                [
+                    Paragraph(
+                        _pdf_text(
+                            f"Clause {int(row['Clause Number'])} — "
+                            f"{row['Review Priority']} priority"
+                        ),
+                        heading_style,
+                    ),
+                    Paragraph(_pdf_text(row["Clause"]), body_style),
+                    Spacer(1, 2 * mm),
+                ]
+            )
+            evidence_data = [
+                [
+                    Paragraph("Categories", small_style),
+                    Paragraph(
+                        _pdf_text(row["Detected Categories"]),
+                        small_style,
+                    ),
+                ],
+                [
+                    Paragraph("Unfair probability", small_style),
+                    Paragraph(
+                        f"{float(row['Unfair Probability']):.2%}",
+                        small_style,
+                    ),
+                ],
+                [
+                    Paragraph("Model confidence", small_style),
+                    Paragraph(
+                        f"{float(row['Confidence']):.2%}",
+                        small_style,
+                    ),
+                ],
+                [
+                    Paragraph("Review priority", small_style),
+                    Paragraph(_pdf_text(row["Review Priority"]), small_style),
+                ],
+            ]
+            evidence_table = Table(
+                evidence_data,
+                colWidths=[42 * mm, 120 * mm],
+            )
+            evidence_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#FFF7ED")),
+                        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), 5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ]
+                )
+            )
+            story.extend([evidence_table, Spacer(1, 4 * mm)])
+
+    if str(complaint_draft).strip():
+        story.extend(
+            [
+                PageBreak(),
+                Paragraph("Editable complaint draft", heading_style),
+                Paragraph(_pdf_text(complaint_draft), body_style),
+            ]
+        )
+
+    story.extend(
+        [
+            Spacer(1, 7 * mm),
+            Paragraph("Assessment notice", heading_style),
+            Paragraph(
+                (
+                    "FinePrint provides an automated screening result for "
+                    "human review. A potentially unfair classification is "
+                    "not a legal determination. Verify the clause, source, "
+                    "recipient, and requested action before using this report."
+                ),
+                small_style,
+            ),
+        ]
+    )
+
+    document.build(story)
+    return buffer.getvalue()
+
+
+def render_results_table(results):
+    rows = []
+    for _, row in results.iterrows():
+        verdict_class = (
+            "verdict-unfair"
+            if row["Verdict"] == "POTENTIALLY UNFAIR"
+            else "verdict-fair"
+        )
+        priority_class = f"priority-{str(row['Review Priority']).lower()}"
         rows.append(
             "<tr>"
-            f"<td>"
-            f"{int(row['Clause Number'])}"
-            f"</td>"
-            f"<td class='clause-cell'>"
-            f"{html.escape(str(row['Clause']))}"
-            f"</td>"
-            f"<td>"
-            f"<span class='verdict-chip "
-            f"{verdict_class}'>"
-            f"{html.escape(str(row['Verdict']))}"
-            f"</span>"
-            f"</td>"
-            f"<td>"
-            f"{float(row['Unfair Probability']):.2%}"
-            f"</td>"
-            f"<td>"
-            f"{float(row['Confidence']):.2%}"
-            f"</td>"
-            f"<td>"
-            f"<span class='priority-chip "
-            f"{priority_class}'>"
-            f"{html.escape(str(row['Review Priority']))}"
-            f"</span>"
-            f"</td>"
-            f"<td>"
-            f"{html.escape(str(row['Detected Categories']))}"
-            f"</td>"
+            f"<td>{int(row['Clause Number'])}</td>"
+            f"<td class='clause-cell'>{html.escape(str(row['Clause']))}</td>"
+            f"<td><span class='verdict-chip {verdict_class}'>"
+            f"{html.escape(str(row['Verdict']))}</span></td>"
+            f"<td>{float(row['Unfair Probability']):.2%}</td>"
+            f"<td>{float(row['Confidence']):.2%}</td>"
+            f"<td><span class='priority-chip {priority_class}'>"
+            f"{html.escape(str(row['Review Priority']))}</span></td>"
+            f"<td>{html.escape(str(row['Detected Categories']))}</td>"
             "</tr>"
         )
 
@@ -1325,686 +1109,467 @@ def render_results_table(
                     <th>Categories</th>
                 </tr>
             </thead>
-
-            <tbody>
-                {}
-            </tbody>
+            <tbody>{}</tbody>
         </table>
     </div>
-    """.format(
-        "".join(rows)
-    )
-
-    render_html(
-        table_html
-    )
+    """.format("".join(rows))
+    render_html(table_html)
 
 
-def render_clause_cards(
-    results
-):
-    for _, row in (
-        results.iterrows()
-    ):
-        priority = str(
-            row[
-                "Review Priority"
-            ]
+def render_clause_cards(results):
+    for _, row in results.iterrows():
+        priority = str(row["Review Priority"])
+        priority_class = f"priority-{priority.lower()}"
+        verdict_class = (
+            "verdict-unfair"
+            if row["Verdict"] == "POTENTIALLY UNFAIR"
+            else "verdict-fair"
         )
-
-        priority_class = (
-            "priority-"
-            + priority.lower()
-        )
-
-        if (
-            row["Verdict"]
-            == "POTENTIALLY UNFAIR"
-        ):
-            verdict_class = (
-                "verdict-unfair"
-            )
-
-        else:
-            verdict_class = (
-                "verdict-fair"
-            )
-
         card_html = f"""
         <article class="clause-card {priority_class}">
             <div class="clause-head">
-                <span class="clause-number">
-                    Clause
-                    {int(row['Clause Number'])}
-                </span>
-
+                <span class="clause-number">Clause {int(row['Clause Number'])}</span>
                 <span class="verdict-chip {verdict_class}">
                     {html.escape(str(row['Verdict']))}
                 </span>
             </div>
-
-            <div class="clause-copy">
-                {html.escape(str(row['Clause']))}
-            </div>
-
+            <div class="clause-copy">{html.escape(str(row['Clause']))}</div>
             <div class="clause-meta">
-                <span class="meta-pill">
-                    Priority:
-                    {html.escape(priority)}
-                </span>
-
-                <span class="meta-pill">
-                    Confidence:
-                    {float(row['Confidence']):.2%}
-                </span>
-
-                <span class="meta-pill">
-                    Categories:
-                    {
-                        html.escape(
-                            str(
-                                row[
-                                    "Detected Categories"
-                                ]
-                            )
-                        )
-                    }
-                </span>
+                <span class="meta-pill">Priority: {html.escape(priority)}</span>
+                <span class="meta-pill">Confidence: {float(row['Confidence']):.2%}</span>
+                <span class="meta-pill">Categories: {html.escape(str(row['Detected Categories']))}</span>
             </div>
         </article>
         """
-
-        render_html(
-            card_html
-        )
+        render_html(card_html)
 
 
 render_html(
     """
     <section class="hero-card">
         <div class="brand-row">
-            <div class="brand-icon">
-                🔎
-            </div>
-
-            <h1 class="brand-title">
-                Fine<span class="gradient-text">Print</span>
-            </h1>
+            <div class="brand-icon">🔎</div>
+            <h1 class="brand-title">Fine<span class="gradient-text">Print</span></h1>
         </div>
-
         <p class="hero-copy">
-            Turn dense Terms of Service into a clear
-            clause-by-clause risk map. FinePrint detects
-            potentially unfair language, explains the
-            category, and prioritizes the clauses that
-            deserve attention.
+            Turn dense Terms of Service into a clear clause-by-clause risk map.
+            FinePrint detects potentially unfair language, explains the category,
+            and prioritizes the clauses that deserve attention.
         </p>
-
         <div class="tag-row">
-            <span class="tag">
-                <span class="live-dot"></span>
-                Analysis engine ready
-            </span>
-
-            <span class="tag">
-                8 unfair-term categories
-            </span>
-
-            <span class="tag">
-                Clause-level confidence
-            </span>
-
-            <span class="tag">
-                CSV export
-            </span>
+            <span class="tag"><span class="live-dot"></span> Analysis engine ready</span>
+            <span class="tag">8 unfair-term categories</span>
+            <span class="tag">Clause-level confidence</span>
+            <span class="tag">CSV export</span>
         </div>
     </section>
-    """
+    """,
+    unsafe_allow_html=True,
 )
 
-
-# ============================================================
-# STEP 1: WEBSITE AND REPORTING INFORMATION
-# ============================================================
-
 if "reporting_information" not in st.session_state:
-    st.session_state[
-        "reporting_information"
-    ] = {
+    st.session_state["reporting_information"] = {
         "website_name": "",
         "terms_url": "",
         "official_email": "",
         "contact_url": "",
     }
 
-
-saved_reporting_information = (
-    st.session_state[
-        "reporting_information"
-    ]
-)
-
+saved_reporting_information = st.session_state[
+    "reporting_information"
+]
 
 render_html(
     """
     <div class="panel">
-        <div class="section-kicker">
-            Reporting details
-        </div>
-
-        <div class="section-title">
-            Website and official contact
-        </div>
-
+        <div class="section-kicker">Reporting details</div>
+        <div class="section-title">Website and official contact</div>
         <p class="section-copy">
-            Add the service details that should
-            appear in the evidence report and
-            editable complaint. These fields do
-            not change the model prediction.
+            Add the service details that should appear in the evidence report
+            and editable complaint. These fields do not change the model prediction.
         </p>
     </div>
-    """
+    """,
+    unsafe_allow_html=True,
 )
 
-
 with st.expander(
-    (
-        "Enter website and official "
-        "contact details"
-    ),
+    "Enter website and official contact details",
     expanded=True,
 ):
-    report_col1, report_col2 = (
-        st.columns(2)
-    )
+    report_col1, report_col2 = st.columns(2)
 
     with report_col1:
         website_name = st.text_input(
             "Website or company name",
-            value=(
-                saved_reporting_information[
-                    "website_name"
-                ]
-            ),
-            placeholder=(
-                "Example: Example Platform"
-            ),
+            value=saved_reporting_information["website_name"],
+            placeholder="Example: Example Platform",
         )
 
         terms_url = st.text_input(
             "Terms of Service URL",
-            value=(
-                saved_reporting_information[
-                    "terms_url"
-                ]
-            ),
-            placeholder=(
-                "https://example.com/terms"
-            ),
+            value=saved_reporting_information["terms_url"],
+            placeholder="https://example.com/terms",
         )
 
     with report_col2:
         official_email = st.text_input(
-            (
-                "Official support or "
-                "legal email"
-            ),
-            value=(
-                saved_reporting_information[
-                    "official_email"
-                ]
-            ),
-            placeholder=(
-                "legal@example.com"
-            ),
+            "Official support or legal email",
+            value=saved_reporting_information["official_email"],
+            placeholder="legal@example.com",
         )
 
         contact_url = st.text_input(
             "Official contact-page URL",
-            value=(
-                saved_reporting_information[
-                    "contact_url"
-                ]
-            ),
-            placeholder=(
-                "https://example.com/contact"
-            ),
+            value=saved_reporting_information["contact_url"],
+            placeholder="https://example.com/contact",
         )
 
-
-st.session_state[
-    "reporting_information"
-] = {
-    "website_name": (
-        website_name.strip()
-    ),
-    "terms_url": (
-        terms_url.strip()
-    ),
-    "official_email": (
-        official_email.strip()
-    ),
-    "contact_url": (
-        contact_url.strip()
-    ),
+st.session_state["reporting_information"] = {
+    "website_name": website_name.strip(),
+    "terms_url": terms_url.strip(),
+    "official_email": official_email.strip(),
+    "contact_url": contact_url.strip(),
 }
 
-
-if any(
-    st.session_state[
-        "reporting_information"
-    ].values()
-):
-    with st.expander(
-        "Preview saved reporting information"
-    ):
-        preview = st.session_state[
-            "reporting_information"
-        ]
-
+if any(st.session_state["reporting_information"].values()):
+    with st.expander("Preview saved reporting information"):
+        preview = st.session_state["reporting_information"]
         st.write(
             "**Website/company:**",
-            (
-                preview["website_name"]
-                or "Not provided"
-            ),
+            preview["website_name"] or "Not provided",
         )
-
         st.write(
             "**Terms URL:**",
-            (
-                preview["terms_url"]
-                or "Not provided"
-            ),
+            preview["terms_url"] or "Not provided",
         )
-
         st.write(
             "**Official email:**",
-            (
-                preview["official_email"]
-                or "Not provided"
-            ),
+            preview["official_email"] or "Not provided",
         )
-
         st.write(
             "**Contact page:**",
-            (
-                preview["contact_url"]
-                or "Not provided"
-            ),
+            preview["contact_url"] or "Not provided",
         )
-
-
-# ============================================================
-# DOCUMENT ANALYSIS
-# ============================================================
 
 render_html(
     """
     <div class="panel">
-        <div class="section-kicker">
-            Document scanner
-        </div>
-
-        <div class="section-title">
-            Analyze Terms of Service
-        </div>
-
+        <div class="section-kicker">Document scanner</div>
+        <div class="section-title">Analyze Terms of Service</div>
         <p class="section-copy">
-            Paste one clause or a complete document.
-            FinePrint will split the text, score every
-            clause and highlight potential risks.
+            Paste one clause or a complete document. FinePrint will split the text,
+            score every clause and highlight potential risks.
         </p>
     </div>
-    """
+    """,
+    unsafe_allow_html=True,
 )
-
 
 document_text = st.text_area(
     "Terms of Service text",
     height=260,
     placeholder=(
-        "Example: We may modify these "
-        "terms at any time without "
-        "prior notice.\n\n"
-        "Paste additional clauses or "
-        "a complete Terms of Service "
-        "document here..."
+        "Example: We may modify these terms at any time without prior notice.\n\n"
+        "Paste additional clauses or a complete Terms of Service document here..."
     ),
     label_visibility="collapsed",
 )
 
-
-analyze_clicked = st.button(
-    "Analyze document",
-    type="primary",
-)
-
+analyze_clicked = st.button("Analyze document", type="primary")
 
 if "analysis_results" not in st.session_state:
-    st.session_state[
-        "analysis_results"
-    ] = None
-
+    st.session_state["analysis_results"] = None
 
 if analyze_clicked:
-    st.session_state[
-        "analysis_results"
-    ] = None
+    st.session_state["analysis_results"] = None
 
     try:
-        st.session_state[
-            "analysis_results"
-        ] = analyze_document(
+        st.session_state["analysis_results"] = analyze_document(
             document_text
         )
-
     except ValueError as error:
         render_html(
-            (
-                '<div class="error-card">'
-                f"{html.escape(str(error))}"
-                "</div>"
-            )
+            f'<div class="error-card">{html.escape(str(error))}</div>',
+            unsafe_allow_html=True,
         )
-
     else:
-        st.session_state.pop(
-            "complaint_draft_editor",
-            None,
+        st.session_state.pop("complaint_draft_editor", None)
+        st.session_state.pop("complaint_clause_number", None)
+
+        india_timezone = timezone(
+            timedelta(hours=5, minutes=30)
+        )
+        report_time = datetime.now(india_timezone)
+        st.session_state["report_id"] = (
+            "FP-"
+            + report_time.strftime("%Y%m%d-%H%M%S-")
+            + uuid4().hex[:6].upper()
+        )
+        st.session_state["report_generated_at"] = (
+            report_time.strftime("%d %B %Y, %I:%M %p IST")
         )
 
-        st.session_state.pop(
-            "complaint_clause_number",
-            None,
-        )
-
-
-results = st.session_state[
-    "analysis_results"
-]
-
+results = st.session_state["analysis_results"]
 
 if results is not None:
-    unfair_count = int(
-        (
-            results["Verdict"]
-            == "POTENTIALLY UNFAIR"
-        ).sum()
-    )
+    if "report_id" not in st.session_state:
+        india_timezone = timezone(
+            timedelta(hours=5, minutes=30)
+        )
+        report_time = datetime.now(india_timezone)
+        st.session_state["report_id"] = (
+            "FP-"
+            + report_time.strftime("%Y%m%d-%H%M%S-")
+            + uuid4().hex[:6].upper()
+        )
+        st.session_state["report_generated_at"] = (
+            report_time.strftime("%d %B %Y, %I:%M %p IST")
+        )
 
-    fair_count = (
-        len(results)
-        - unfair_count
+    unfair_count = int(
+        (results["Verdict"] == "POTENTIALLY UNFAIR").sum()
     )
+    fair_count = len(results) - unfair_count
 
     render_html(
         f"""
         <div class="metric-grid">
             <div class="metric-card cyan">
-                <div class="metric-label">
-                    Total clauses
-                </div>
-
-                <div class="metric-value">
-                    {len(results)}
-                </div>
+                <div class="metric-label">Total clauses</div>
+                <div class="metric-value">{len(results)}</div>
             </div>
-
             <div class="metric-card rose">
-                <div class="metric-label">
-                    Potentially unfair
-                </div>
-
-                <div class="metric-value">
-                    {unfair_count}
-                </div>
+                <div class="metric-label">Potentially unfair</div>
+                <div class="metric-value">{unfair_count}</div>
             </div>
-
             <div class="metric-card green">
-                <div class="metric-label">
-                    Fair
-                </div>
-
-                <div class="metric-value">
-                    {fair_count}
-                </div>
+                <div class="metric-label">Fair</div>
+                <div class="metric-value">{fair_count}</div>
             </div>
         </div>
-        """
+        """,
+        unsafe_allow_html=True,
     )
 
     render_html(
-        (
-            '<div class="section-kicker">'
-            "Detailed assessment"
-            "</div>"
-            '<div class="section-title">'
-            "Clause analysis"
-            "</div>"
-        )
+        '<div class="section-kicker">Detailed assessment</div>'
+        '<div class="section-title">Clause analysis</div>',
+        unsafe_allow_html=True,
     )
-
-    render_results_table(
-        results
-    )
+    render_results_table(results)
 
     render_html(
-        (
-            '<div class="section-kicker">'
-            "Risk map"
-            "</div>"
-            '<div class="section-title">'
-            "Highlighted clauses"
-            "</div>"
-        )
+        '<div class="section-kicker">Risk map</div>'
+        '<div class="section-title">Highlighted clauses</div>',
+        unsafe_allow_html=True,
     )
-
-    render_clause_cards(
-        results
-    )
+    render_clause_cards(results)
 
     st.download_button(
         "Download analysis as CSV",
-        data=(
-            results.to_csv(
-                index=False
-            ).encode("utf-8")
-        ),
-        file_name=(
-            "fineprint_analysis.csv"
-        ),
+        data=results.to_csv(index=False).encode("utf-8"),
+        file_name="fineprint_analysis.csv",
         mime="text/csv",
     )
-
-
-    # ========================================================
-    # STEP 2: COMPLAINT GENERATION
-    # ========================================================
 
     render_html(
         """
         <div class="panel">
-            <div class="section-kicker">
-                Action centre
-            </div>
-
-            <div class="section-title">
-                Report a flagged clause
-            </div>
-
+            <div class="section-kicker">Action centre</div>
+            <div class="section-title">Report a flagged clause</div>
             <p class="section-copy">
-                Select a potentially unfair clause
-                and generate an editable,
-                evidence-based complaint.
-                FinePrint will never send it
-                automatically. Review the message
-                before using it.
+                Select a potentially unfair clause and generate an editable,
+                evidence-based complaint. FinePrint will never send it
+                automatically; review the message before using it.
             </p>
         </div>
-        """
+        """,
+        unsafe_allow_html=True,
     )
 
-
     unfair_results = results[
-        results["Verdict"]
-        == "POTENTIALLY UNFAIR"
+        results["Verdict"] == "POTENTIALLY UNFAIR"
     ].copy()
-
 
     if unfair_results.empty:
         render_html(
             """
             <div class="empty-card">
-                No potentially unfair clause was
-                identified, so there is currently
-                no complaint draft to generate.
+                No potentially unfair clause was identified, so there is
+                currently no complaint draft to generate.
             </div>
-            """
+            """,
+            unsafe_allow_html=True,
         )
-
     else:
         clause_lookup = {
-            int(
-                row[
-                    "Clause Number"
-                ]
-            ): str(
-                row["Clause"]
-            )
-            for _, row
-            in unfair_results.iterrows()
+            int(row["Clause Number"]): str(row["Clause"])
+            for _, row in unfair_results.iterrows()
         }
 
-
-        selected_clause_number = (
-            st.selectbox(
-                "Select a flagged clause",
-                options=list(
-                    clause_lookup.keys()
-                ),
-                format_func=lambda number: (
-                    f"Clause {number}: "
-                    f"{clause_lookup[number][:120]}"
-                    + (
-                        "..."
-                        if len(
-                            clause_lookup[number]
-                        ) > 120
-                        else ""
-                    )
-                ),
-                key=(
-                    "complaint_clause_selector"
-                ),
-            )
+        selected_clause_number = st.selectbox(
+            "Select a flagged clause",
+            options=list(clause_lookup.keys()),
+            format_func=lambda number: (
+                f"Clause {number}: "
+                f"{clause_lookup[number][:120]}"
+                + ("..." if len(clause_lookup[number]) > 120 else "")
+            ),
+            key="complaint_clause_selector",
         )
 
-
         selected_row = unfair_results[
-            unfair_results[
-                "Clause Number"
-            ]
-            == selected_clause_number
+            unfair_results["Clause Number"] == selected_clause_number
         ].iloc[0]
-
 
         if st.button(
             "Generate complaint draft",
-            key=(
-                "generate_complaint_draft"
-            ),
+            key="generate_complaint_draft",
         ):
-            st.session_state[
-                "complaint_draft_editor"
-            ] = build_complaint_draft(
-                selected_row,
-                st.session_state[
-                    "reporting_information"
-                ],
+            st.session_state["complaint_draft_editor"] = (
+                build_complaint_draft(
+                    selected_row,
+                    st.session_state["reporting_information"],
+                )
+            )
+            st.session_state["complaint_clause_number"] = (
+                selected_clause_number
             )
 
-            st.session_state[
-                "complaint_clause_number"
-            ] = selected_clause_number
-
-
-        if st.session_state.get(
-            "complaint_draft_editor"
-        ):
-            active_clause = (
-                st.session_state.get(
-                    "complaint_clause_number",
-                    selected_clause_number,
-                )
+        if st.session_state.get("complaint_draft_editor"):
+            active_clause = st.session_state.get(
+                "complaint_clause_number",
+                selected_clause_number,
             )
 
             st.caption(
-                (
-                    "Editable complaint draft for "
-                    f"Clause {active_clause}. "
-                    "Review every detail before "
-                    "downloading or sending it."
-                )
+                f"Editable complaint draft for Clause {active_clause}. "
+                "Review every detail before downloading or sending it."
             )
 
-            edited_complaint = (
-                st.text_area(
-                    "Editable complaint",
-                    height=430,
-                    key=(
-                        "complaint_draft_editor"
-                    ),
-                )
+            edited_complaint = st.text_area(
+                "Editable complaint",
+                height=430,
+                key="complaint_draft_editor",
             )
 
             company_name = (
-                st.session_state[
-                    "reporting_information"
-                ].get(
+                st.session_state["reporting_information"].get(
                     "website_name",
                     "service",
                 )
                 or "service"
             )
-
-            safe_company_name = (
-                re.sub(
-                    r"[^A-Za-z0-9_-]+",
-                    "_",
-                    company_name,
-                )
-                .strip("_")
-                .lower()
-                or "service"
-            )
+            safe_company_name = re.sub(
+                r"[^A-Za-z0-9_-]+",
+                "_",
+                company_name,
+            ).strip("_").lower() or "service"
 
             st.download_button(
                 "Download complaint as TXT",
-                data=(
-                    edited_complaint.encode(
-                        "utf-8"
-                    )
-                ),
+                data=edited_complaint.encode("utf-8"),
                 file_name=(
-                    "fineprint_complaint_"
-                    f"{safe_company_name}_"
+                    f"fineprint_complaint_{safe_company_name}_"
                     f"clause_{active_clause}.txt"
                 ),
                 mime="text/plain",
-                key=(
-                    "download_complaint_txt"
-                ),
+                key="download_complaint_txt",
             )
 
+    render_html(
+        """
+        <div class="panel">
+            <div class="section-kicker">Evidence report</div>
+            <div class="section-title">Complete analysis evidence</div>
+            <p class="section-copy">
+                Download a formal PDF containing every flagged clause,
+                or an enhanced CSV containing metadata for every analysed
+                clause. The PDF also includes the editable complaint when
+                one has been generated.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
+    report_id = st.session_state["report_id"]
+    report_generated_at = st.session_state["report_generated_at"]
+    report_categories = set()
+    for category_value in unfair_results["Detected Categories"].tolist():
+        report_categories.update(
+            category.strip()
+            for category in str(category_value).split("|")
+            if category.strip() and category.strip().lower() != "none"
+        )
+
+    high_priority_count = int(
+        (unfair_results["Review Priority"] == "HIGH").sum()
+    )
+
+    st.caption(
+        f"Report ID: {report_id} · Generated: {report_generated_at}"
+    )
+
+    report_col1, report_col2, report_col3, report_col4 = st.columns(4)
+    report_col1.metric("Clauses analysed", len(results))
+    report_col2.metric("Potentially unfair", len(unfair_results))
+    report_col3.metric("High priority", high_priority_count)
+    report_col4.metric("Categories", len(report_categories))
+
+    enhanced_report = build_evidence_dataframe(
+        results,
+        st.session_state["reporting_information"],
+        report_id,
+        report_generated_at,
+    )
+
+    try:
+        pdf_report = build_evidence_pdf(
+            results,
+            st.session_state["reporting_information"],
+            report_id,
+            report_generated_at,
+            st.session_state.get("complaint_draft_editor", ""),
+        )
+    except Exception as report_error:
+        render_html(
+            (
+                '<div class="error-card">'
+                "Evidence PDF generation failed: "
+                f"{html.escape(str(report_error))}"
+                "</div>"
+            ),
+            unsafe_allow_html=True,
+        )
+    else:
+        download_pdf_column, download_csv_column = st.columns(2)
+
+        with download_pdf_column:
+            st.download_button(
+                "Download complete evidence report as PDF",
+                data=pdf_report,
+                file_name=f"fineprint_evidence_{report_id.lower()}.pdf",
+                mime="application/pdf",
+                key="download_evidence_pdf",
+            )
+
+        with download_csv_column:
+            st.download_button(
+                "Download enhanced evidence report as CSV",
+                data=enhanced_report.to_csv(index=False).encode("utf-8"),
+                file_name=f"fineprint_evidence_{report_id.lower()}.csv",
+                mime="text/csv",
+                key="download_evidence_csv",
+            )
 else:
     render_html(
         """
         <div class="empty-card">
-            Your clause-level assessment will appear
-            here after you select
+            Your clause-level assessment will appear here after you select
             <strong>Analyze document</strong>.
         </div>
-        """
+        """,
+        unsafe_allow_html=True,
     )
