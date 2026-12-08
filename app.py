@@ -1,4 +1,3 @@
-
 import html
 import re
 import unicodedata
@@ -304,6 +303,35 @@ footer {
     border-radius: 16px !important;
     background: rgba(15, 23, 42, 0.62) !important;
 }
+
+[data-testid="stExpander"] details,
+[data-testid="stExpander"] summary {
+    color: #f8fafc !important;
+    background: rgba(15, 23, 42, 0.88) !important;
+}
+
+[data-testid="stExpander"] summary:hover {
+    background: rgba(30, 41, 59, 0.96) !important;
+}
+
+[data-testid="stExpander"] summary p,
+[data-testid="stExpander"] summary span,
+[data-testid="stExpander"] summary svg {
+    color: #f8fafc !important;
+    fill: #f8fafc !important;
+}
+
+[data-testid="stWidgetLabel"],
+[data-testid="stWidgetLabel"] p,
+[data-testid="stTextInput"] label,
+[data-testid="stTextInput"] label p,
+[data-testid="stTextArea"] label,
+[data-testid="stTextArea"] label p,
+[data-testid="stSelectbox"] label,
+[data-testid="stSelectbox"] label p {
+    color: #e2e8f0 !important;
+}
+
 [data-testid="stCaptionContainer"],
 [data-testid="stCaptionContainer"] p {
     color: #dbeafe !important;
